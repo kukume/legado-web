@@ -200,6 +200,8 @@ export const useOfflineStore = defineStore('offline', () => {
   async function resolveProgress(book: Book): Promise<{ index: number; pos: number; local: boolean }> {
     const local = await getLocalProgress(book.id).catch(() => undefined)
     if (local?.dirty && local.time > (book.durChapterTime || 0)) return { index: local.index, pos: local.pos, local: true }
+    // 本地没存上的进度比服务器上的旧（之后在其他端读过）：作废，不再补传
+    if (local?.dirty) await markProgressSynced(book.id, local.time).catch(() => {})
     return { index: book.durChapterIndex, pos: book.durChapterPos, local: false }
   }
 

@@ -212,6 +212,12 @@ const progressPercent = computed(() =>
 )
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+/**
+ * 最近一次保存（或打开时、跟随其他端时与服务器一致）的位置。位置没变就不再保存：
+ * 否则页面在后台放着、其他端读到了后面，这里关闭页面或重新打开时，会把旧位置以当前时间再存一次，覆盖其他端的进度
+ */
+let savedKey = ''
+const progressKey = (index: number, pos: number) => `${index}:${Math.round(pos)}`
 function scheduleSave() {
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(saveProgress, 1500)
@@ -224,6 +230,9 @@ function saveProgress(keepalive = false) {
   const index = curIndex.value
   const pos = Math.round(curPos.value)
   const title = curTitle.value
+  const key = progressKey(index, pos)
+  if (key === savedKey) return
+  savedKey = key
   if (keepalive) {
     // 页面关闭时：本地记录 + keepalive 请求（离线时请求失败，下次联网再同步）
     const time = Date.now()
@@ -349,6 +358,7 @@ function onRemoteProgress(e: Event) {
   // 已经在这个位置附近（如刚刷新过）：不动
   if (p.index === curIndex.value && Math.abs(p.pos - curPos.value) < 30) return
   remoteUntil = Date.now() + 3000
+  savedKey = progressKey(p.index, p.pos)
   if (saveTimer) clearTimeout(saveTimer)
   if (p.index === curIndex.value && jumpWithinChapter(p.index, p.pos)) return
   followedChapter = p.index
@@ -966,6 +976,8 @@ onMounted(async () => {
     const qIndex = route.query.index !== undefined ? Number(route.query.index) : null
     const index = Math.min(c.length - 1, Math.max(0, qIndex ?? start.index))
     const pos = qIndex !== null && qIndex !== start.index ? 0 : start.pos
+    // 打开在服务器上的进度：位置没变不用存回去
+    if (index === b.durChapterIndex && pos === b.durChapterPos) savedKey = progressKey(index, pos)
     loadingInit.value = false
     await nextTick()
     await goChapter(index, pos)

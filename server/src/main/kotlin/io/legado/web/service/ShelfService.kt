@@ -744,11 +744,6 @@ class ShelfService(
         return Triple(source, book, chapter)
     }
 
-    private companion object {
-        /** 客户端时间与服务器相差在这个范围内的进度，视为刚刚读到的位置（见 [saveProgress]） */
-        const val LIVE_PROGRESS_MS = 5 * 60 * 1000L
-    }
-
     /** 正在获取的正文（同一章同时只向书源请求一次） */
     private val inflightContent = ConcurrentHashMap<String, CompletableDeferred<String>>()
 
@@ -846,11 +841,11 @@ class ShelfService(
     suspend fun saveProgress(user: UserPrincipal, bookId: Long, index: Int, pos: Int, title: String?, time: Long? = null, client: String? = null): Boolean {
         bookRow(user, bookId)
         val now = System.currentTimeMillis()
-        // 客户端时间与服务器相差不到 5 分钟：是刚刚读到的位置（不是离线期间攒下、联网后补传的旧进度），
-        // 按服务器时间记录并直接保存。否则本机时钟比服务器慢时，带本机时间的进度会被当成“更早的”而忽略，
-        // 其他端（如 IDE 插件，按服务器时间保存）存过之后，这台设备的进度就一直存不上
-        val live = time == null || kotlin.math.abs(now - time) < LIVE_PROGRESS_MS
-        // 离线补传的进度：客户端时间不能晚于服务器当前时间（避免手机时间不准导致以后的进度都被忽略）
+        // 不带时间：刚刚读到的位置，按服务器时间记录并直接保存（各端在线时都这样存，不受本机时钟快慢影响）。
+        // 带时间：之前没能存上、后来补传的进度，比服务器上已有的旧就忽略。哪怕只是几分钟前的也要比较：
+        // 例如手机上读完关掉浏览器（进度没来得及存上），接着在其他端读，几分钟后再打开手机时补传的是旧进度，
+        // 不能覆盖其他端刚存的。客户端时间不能晚于服务器当前时间（避免手机时间不准导致以后的进度都被忽略）
+        val live = time == null
         val t = if (live) now else time!!.coerceAtMost(now)
         val n = dbQuery {
             Books.update({
