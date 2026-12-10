@@ -9,6 +9,11 @@ import { findTheme, isDarkTheme, type ReaderConfig } from '@/stores/reader'
 const LAST_KEY = 'legado_reader_last_dark'
 /** 提示条自动收起的时间 */
 const HIDE_AFTER = 10_000
+/**
+ * 深浅色模式稳定这么久才算变化：iOS 上浏览器重新打开、自动重新加载页面时，
+ * 页面刚加载那一下系统深浅色模式可能先报成浅色，随后才变回真实的值，不等稳定就会误判成“切换了模式”
+ */
+const SETTLE_MS = 1500
 
 function readLast(): boolean | null {
   try {
@@ -40,6 +45,7 @@ export function useThemeFollow(cfg: Readonly<Ref<ReaderConfig>>) {
   const prompt = ref<boolean | null>(null)
   let started = false
   let hideTimer: ReturnType<typeof setTimeout> | null = null
+  let checkTimer: ReturnType<typeof setTimeout> | null = null
 
   const currentDark = () => {
     const th = findTheme(cfg.value, cfg.value.theme)
@@ -100,11 +106,21 @@ export function useThemeFollow(cfg: Readonly<Ref<ReaderConfig>>) {
     }
   }
 
-  watch(() => ui.isDark, check)
-  document.addEventListener('visibilitychange', check)
+  /** 等深浅色模式稳定后再检查（期间又变了就重新计时，变回原样就不算变化） */
+  function scheduleCheck() {
+    if (checkTimer) clearTimeout(checkTimer)
+    checkTimer = setTimeout(() => {
+      checkTimer = null
+      check()
+    }, SETTLE_MS)
+  }
+
+  watch(() => ui.isDark, scheduleCheck)
+  document.addEventListener('visibilitychange', scheduleCheck)
   onBeforeUnmount(() => {
-    document.removeEventListener('visibilitychange', check)
+    document.removeEventListener('visibilitychange', scheduleCheck)
     if (hideTimer) clearTimeout(hideTimer)
+    if (checkTimer) clearTimeout(checkTimer)
   })
 
   return {
@@ -112,7 +128,7 @@ export function useThemeFollow(cfg: Readonly<Ref<ReaderConfig>>) {
     /** 阅读设置加载完成后开始检测（避免用本地旧设置判断后又被服务器上的设置覆盖） */
     start() {
       started = true
-      check()
+      scheduleCheck()
     },
     /** 切换日间 / 夜间（阅读菜单的按钮）：切到最近使用的另一类主题 */
     toggle() {
