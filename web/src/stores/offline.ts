@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { reactive, ref } from 'vue'
-import { shelfApi } from '@/api'
-import { isNetworkError } from '@/api/http'
+import { authApi, shelfApi } from '@/api'
+import { deviceOffline, isNetworkError, onServerReachable } from '@/api/http'
 import type { Book, Chapter } from '@/api/types'
 import {
   deleteOfflineBook, getLocalProgress, getOfflineBook, getOfflineFile, listDirtyProgress, listOfflineBooks, markProgressSynced,
@@ -20,6 +20,9 @@ export interface DownloadTask {
   error?: string
   cancelled?: boolean
 }
+
+/** 检测服务器时每次最多等多久 */
+const CHECK_TIMEOUT_MS = 5000
 
 /** 同时下载的章节数 */
 const CONCURRENCY = 3
@@ -51,9 +54,44 @@ export const useOfflineStore = defineStore('offline', () => {
     online.value = v
   }
 
-  /** 服务器请求失败时标记离线（navigator.onLine 在连着 WiFi 但服务器不可达时仍是 true） */
-  function markError(e: unknown) {
-    if (isNetworkError(e)) online.value = false
+  // 任何接口有响应就说明连得上服务器，马上解除离线状态
+  let reachedAt = 0
+  onServerReachable(() => {
+    reachedAt = performance.now()
+    online.value = true
+  })
+
+  /** 检测能不能连上服务器并更新 online。失败时隔一秒再试一次：切回应用、切换网络后的第一个请求常常失败 */
+  let checking: Promise<boolean> | null = null
+  function check(): Promise<boolean> {
+    checking ??= (async () => {
+      const start = performance.now()
+      for (let i = 0; i < 2 && reachedAt < start; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 1000))
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), CHECK_TIMEOUT_MS)
+        // 有响应时（包括检测期间的其他请求）由 onServerReachable 记录，这里不看结果
+        await authApi.config(ctrl.signal).catch(() => {})
+        clearTimeout(timer)
+      }
+      online.value = reachedAt >= start
+      return online.value
+    })().finally(() => (checking = null))
+    return checking
+  }
+
+  /**
+   * 请求失败时调用，返回是否仍能连上服务器。
+   * 单个请求失败（切到后台被系统中断、反向代理超时等）不代表离线，先检测一次，确实连不上才标记离线
+   * （navigator.onLine 在连着 WiFi 但服务器不可达时仍是 true，不能只看它）
+   */
+  async function markError(e: unknown): Promise<boolean> {
+    if (!isNetworkError(e)) return true
+    if (deviceOffline()) {
+      online.value = false
+      return false
+    }
+    return check()
   }
 
   /**
@@ -160,7 +198,6 @@ export const useOfflineStore = defineStore('offline', () => {
     try {
       await shelfApi.progress(bookId, index, pos, title)
       await markProgressSynced(bookId, time).catch(() => {})
-      online.value = true
     } catch (e) {
       markError(e)
     }
@@ -187,7 +224,6 @@ export const useOfflineStore = defineStore('offline', () => {
           await markProgressSynced(p.bookId, p.time).catch(() => {})
         }
       }
-      if (n) online.value = true
     } catch {
       /* 本地存储不可用 */
     } finally {
@@ -225,7 +261,7 @@ export const useOfflineStore = defineStore('offline', () => {
   }
 
   return {
-    online, bookIds, tasks, init, reloadBookIds, setOnline, markError, download, cancel, remove, refreshBook,
+    online, bookIds, tasks, init, reloadBookIds, setOnline, check, markError, download, cancel, remove, refreshBook,
     saveContent, saveProgress, syncProgress, resolveProgress, loadOfflineBook, loadOfflineShelf,
   }
 })

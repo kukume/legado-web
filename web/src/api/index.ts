@@ -13,7 +13,7 @@ export interface AuthResult {
 }
 
 export const authApi = {
-  config: () => http.get<PublicConfig>('/api/auth/config'),
+  config: (signal?: AbortSignal) => http.get<PublicConfig>('/api/auth/config', signal),
   login: (username: string, password: string, captchaToken?: string) =>
     http.post<AuthResult>('/api/auth/login', { username, password, captchaToken }),
   register: (username: string, password: string, inviteCode?: string, captchaToken?: string) =>

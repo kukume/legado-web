@@ -5,7 +5,6 @@
 import { h, onBeforeUnmount, onMounted, watch } from 'vue'
 import { NButton, useMessage, useNotification } from 'naive-ui'
 import { useRegisterSW } from 'virtual:pwa-register/vue'
-import { authApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { useOfflineStore } from '@/stores/offline'
 import { t } from '@/i18n'
@@ -92,9 +91,12 @@ function showPreparing() {
   })
 }
 
-// 切回页面时检查一次（最多每分钟一次）：PWA 常驻后台时不用手动刷新也能发现新版本
+// 切回页面时检查一次新版本（最多每分钟一次）：PWA 常驻后台时不用手动刷新也能发现新版本
 function onVisible() {
-  if (document.visibilityState === 'visible' && Date.now() - lastCheck > 60_000) checkUpdate()
+  if (document.visibilityState !== 'visible') return
+  if (Date.now() - lastCheck > 60_000) checkUpdate()
+  // 在后台时请求会被系统中断，切回来马上重新检测，不等下一次定时探测
+  probe()
 }
 
 watch(needRefresh, (v) => {
@@ -120,7 +122,6 @@ async function sync(showMessage: boolean) {
 function onOnline() {
   offline.setOnline(true)
   message.success(t('网络已恢复'))
-  sync(true)
   checkUpdate()
 }
 
@@ -131,16 +132,17 @@ function onOffline() {
 
 // 连着网但服务器不可达时 online 事件不会触发：离线期间定时探测服务器
 let timer: ReturnType<typeof setInterval> | null = null
-async function probe() {
-  if (offline.online || !navigator.onLine) return
-  try {
-    await authApi.config()
-    offline.setOnline(true)
-    sync(true)
-  } catch {
-    /* 仍然不可达 */
-  }
+function probe() {
+  if (!offline.online && navigator.onLine) offline.check()
 }
+
+// 恢复连接（不管是怎么发现的）后同步离线期间的阅读进度
+watch(
+  () => offline.online,
+  (on) => {
+    if (on) sync(true)
+  },
+)
 
 onMounted(() => {
   window.addEventListener('online', onOnline)

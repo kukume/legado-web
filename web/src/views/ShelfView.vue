@@ -256,25 +256,35 @@ function onPageDrop(e: DragEvent) {
 
 /** 离线：只显示本机已离线下载的书（分组在服务器上，离线时不显示） */
 async function showOfflineShelf() {
-  books.value = await offline.loadOfflineShelf().catch(() => [])
+  const list = await offline.loadOfflineShelf().catch(() => [])
+  // 读取本机数据期间已经恢复连接：由下面的 watch 加载
+  if (offline.online) return
+  books.value = list
   groups.value = []
   activeGroup.value = -1
   offlineMode.value = true
 }
 
 async function load() {
-  // 已知离线时直接显示本机的书，不再等请求超时；恢复联网后由下面的 watch 重新加载
-  if (!offline.online) return showOfflineShelf()
+  // 已知离线时先显示本机的书，不等请求超时；同时重新检测，连得上时由下面的 watch 重新加载
+  if (!offline.online) {
+    offline.check()
+    return showOfflineShelf()
+  }
   loading.value = true
   try {
-    const [b, g] = await Promise.all([shelfApi.list(), groupApi.list()])
+    const fetchShelf = () => Promise.all([shelfApi.list(), groupApi.list()])
+    // 偶尔失败一次、但服务器连得上时重试一次，不当作离线
+    const [b, g] = await fetchShelf().catch(async (e) => {
+      if (isNetworkError(e) && (await offline.markError(e))) return fetchShelf()
+      throw e
+    })
     books.value = b
     groups.value = g
     offlineMode.value = false
     if (!localInfo.value) loadLocalInfo()
   } catch (e: any) {
-    offline.markError(e)
-    if (isNetworkError(e)) await showOfflineShelf()
+    if (!offline.online) await showOfflineShelf()
     else message.error(e.message)
   } finally {
     loading.value = false

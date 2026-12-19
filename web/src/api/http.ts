@@ -62,6 +62,12 @@ export function onUnauthorized(h: Handler) {
   unauthorizedHandler = h
 }
 
+let reachableHandler: Handler | null = null
+/** 服务器有响应时调用（包括返回错误的响应）：用于解除离线状态 */
+export function onServerReachable(h: Handler) {
+  reachableHandler = h
+}
+
 async function parseError(res: Response): Promise<ApiError> {
   let msg = t('请求失败 ({0})', [res.status])
   try {
@@ -107,6 +113,7 @@ export async function request<T = any>(
   if (res.status >= 500 && !res.headers.get('content-type')?.includes('json')) {
     throw new NetworkError()
   }
+  reachableHandler?.()
   if (!res.ok) throw await parseError(res)
   const text = await res.text()
   const data = text ? JSON.parse(text) : undefined
