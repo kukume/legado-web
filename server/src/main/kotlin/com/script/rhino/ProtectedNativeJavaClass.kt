@@ -1,11 +1,10 @@
 package com.script.rhino
 
-import org.htmlunit.corejs.javascript.NativeJavaClass
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.VarScope
+import org.mozilla.javascript.NativeJavaClass
+import org.mozilla.javascript.Scriptable
 
 class ProtectedNativeJavaClass(
-    scope: VarScope,
+    scope: Scriptable,
     javaClass: Class<*>,
     private val protectedName: Set<String> = emptySet()
 ) : NativeJavaClass(scope, javaClass) {

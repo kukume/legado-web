@@ -15,6 +15,8 @@ kotlin {
     jvmToolchain(25)
 }
 
+// JS 引擎：官方 Rhino，不做修改；E4X 用官方 rhino-xml。书源依赖的旧作用域行为见 com.script.RealmScope
+
 dependencies {
     implementation(libs.bundles.ktor.server)
     implementation(libs.swagger.ui)
@@ -25,7 +27,8 @@ dependencies {
 
     // 书源引擎（移植自阅读）
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.htmlunit.core.js)
+    implementation(libs.rhino)
+    implementation(libs.rhino.xml)
     implementation(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.jsoupxpath)

@@ -1,5 +1,7 @@
 package io.legado.app.model.analyzeRule
 
+import org.mozilla.javascript.ScriptableObject
+
 import com.google.gson.internal.LinkedTreeMap
 import com.script.CompiledScript
 import com.script.buildScriptBindings
@@ -42,10 +44,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.apache.commons.text.StringEscapeUtils
 import org.jsoup.nodes.Node
-import org.htmlunit.corejs.javascript.NativeArray
-import org.htmlunit.corejs.javascript.NativeObject
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.TopLevel
+import org.mozilla.javascript.NativeArray
+import org.mozilla.javascript.NativeObject
+import org.mozilla.javascript.Scriptable
 import java.lang.ref.WeakReference
 import java.net.URL
 import java.util.Locale
@@ -84,7 +85,7 @@ class AnalyzeRule(
     private val regexCache = hashMapOf<String, Regex?>()
     private val scriptCache = hashMapOf<String, CompiledScript>()
     private val localBindings = HashMap<String, String>()
-    private var topScopeRef: WeakReference<TopLevel>? = null
+    private var topScopeRef: WeakReference<ScriptableObject>? = null
     private var evalJSCallCount = 0
 
     private var coroutineContext: CoroutineContext = EmptyCoroutineContext
@@ -910,7 +911,7 @@ class AnalyzeRule(
             localBindings["page"]?.let { bindings["page"] = it.toIntOrNull() ?: it }
         }
         val sharedGlobalStateKey = source?.getSharedGlobalStateKey()
-        val topScope: TopLevel? = source?.getShareScope(coroutineContext)
+        val topScope: ScriptableObject? = source?.getShareScope(coroutineContext)
             ?: topScopeRef?.get()
             ?: SharedJsScope.getCryptoScope(source ?: this, coroutineContext)
         val scope = if (topScope == null) {

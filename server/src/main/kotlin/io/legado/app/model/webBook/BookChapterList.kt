@@ -19,7 +19,7 @@ import io.legado.app.utils.isTrue
 import io.legado.app.utils.mapAsync
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.flow
-import org.htmlunit.corejs.javascript.Context
+import org.mozilla.javascript.Context
 import io.legado.app.constant.AppPattern
 import kotlinx.coroutines.currentCoroutineContext
 

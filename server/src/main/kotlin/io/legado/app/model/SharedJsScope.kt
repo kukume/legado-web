@@ -16,11 +16,10 @@ import io.legado.app.utils.ignoreErrors
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isJsonObject
 import kotlinx.coroutines.runBlocking
-import org.htmlunit.corejs.javascript.BaseFunction
-import org.htmlunit.corejs.javascript.Context
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.ScriptableObject
-import org.htmlunit.corejs.javascript.VarScope
+import org.mozilla.javascript.BaseFunction
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.ScriptableObject
 import java.io.File
 import java.lang.ref.WeakReference
 import java.security.SecureRandom
@@ -213,8 +212,8 @@ object SharedJsScope {
         val secureRandomFunction = object : BaseFunction() {
             override fun call(
                 cx: Context,
-                callScope: VarScope,
-                thisObj: Scriptable,
+                callScope: Scriptable,
+                thisObj: Scriptable?,
                 args: Array<Any>,
             ): Any = secureRandom.nextInt().toDouble()
         }.apply {
@@ -275,7 +274,7 @@ object SharedJsScope {
     }
 
     private fun preventExtensions(scope: ScriptBindings) {
-        scope.globalThis.preventExtensions()
+        scope.preventExtensions()
     }
 
     private class CryptoScopeKey(

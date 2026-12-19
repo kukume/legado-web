@@ -35,7 +35,7 @@ import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.UserPrincipal
 import io.legado.app.help.SourceUiJs
 import io.legado.web.engine.runEngine
-import org.htmlunit.corejs.javascript.Undefined
+import org.mozilla.javascript.Undefined
 
 /**
  * 书源登录界面。与阅读 App 一致，分三种：

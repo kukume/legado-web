@@ -1,7 +1,7 @@
 package io.legado.app.help
 
 import com.script.rhino.RhinoContext
-import org.htmlunit.corejs.javascript.Context
+import org.mozilla.javascript.Context
 
 /**
  * 书源 JS 里的 java.lang.Thread：只提供 sleep（书源常用来等一会儿再请求）。

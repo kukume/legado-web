@@ -1,7 +1,7 @@
 package io.legado.web.service
 
 import io.legado.app.data.entities.BaseSource
-import org.htmlunit.corejs.javascript.EvaluatorException
+import org.mozilla.javascript.EvaluatorException
 
 /**
  * 判断书源用 java.startBrowserAwait 打开网页后，会不会读取 Cookie。

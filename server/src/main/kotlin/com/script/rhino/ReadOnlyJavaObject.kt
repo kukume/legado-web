@@ -1,9 +1,8 @@
 package com.script.rhino
 
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.VarScope
+import org.mozilla.javascript.Scriptable
 
-class ReadOnlyJavaObject(scope: VarScope?, javaObject: Any, staticType: Class<*>?) :
+class ReadOnlyJavaObject(scope: Scriptable?, javaObject: Any, staticType: Class<*>?) :
     CatchableNativeJavaObject(scope, javaObject, staticType) {
 
     override fun has(name: String, start: Scriptable): Boolean {

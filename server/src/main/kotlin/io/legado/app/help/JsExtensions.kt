@@ -51,11 +51,11 @@ import kotlinx.coroutines.runBlocking
 import okio.use
 import org.jsoup.Connection
 import org.jsoup.Jsoup
-import org.htmlunit.corejs.javascript.Function
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.ScriptableObject
-import org.htmlunit.corejs.javascript.Undefined
-import org.htmlunit.corejs.javascript.Wrapper
+import org.mozilla.javascript.Function
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.ScriptableObject
+import org.mozilla.javascript.Undefined
+import org.mozilla.javascript.Wrapper
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -1279,8 +1279,7 @@ interface JsExtensions : JsEncodeUtils {
 
     private fun functionThisObj(action: Function): Scriptable {
         val top = action.parentScope?.let { ScriptableObject.getTopLevelScope(it) }
-        return top?.globalThis
-            ?: Undefined.SCRIPTABLE_UNDEFINED
+        return top ?: Undefined.SCRIPTABLE_UNDEFINED
     }
 
     fun singleFlight(

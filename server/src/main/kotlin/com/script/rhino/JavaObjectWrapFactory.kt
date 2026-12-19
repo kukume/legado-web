@@ -1,10 +1,9 @@
 package com.script.rhino
 
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.VarScope
+import org.mozilla.javascript.Scriptable
 
 fun interface JavaObjectWrapFactory {
 
-    fun wrap(scope: VarScope?, javaObject: Any, staticType: Class<*>?): Scriptable
+    fun wrap(scope: Scriptable?, javaObject: Any, staticType: Class<*>?): Scriptable
 
 }

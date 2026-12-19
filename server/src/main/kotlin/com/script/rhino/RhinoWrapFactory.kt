@@ -24,14 +24,13 @@
  */
 package com.script.rhino
 
-import org.htmlunit.corejs.javascript.Context
-import org.htmlunit.corejs.javascript.NativeJavaPackage
-import org.htmlunit.corejs.javascript.ScriptRuntime
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.VarScope
-import org.htmlunit.corejs.javascript.WrapFactory
-import org.htmlunit.corejs.javascript.lc.type.TypeInfo
-import org.htmlunit.corejs.javascript.lc.type.TypeInfoFactory
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.NativeJavaPackage
+import org.mozilla.javascript.ScriptRuntime
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.WrapFactory
+import org.mozilla.javascript.lc.type.TypeInfo
+import org.mozilla.javascript.lc.type.TypeInfoFactory
 
 /**
  * This wrap factory is used for security reasons. JSR 223 script
@@ -56,7 +55,7 @@ object RhinoWrapFactory : WrapFactory() {
 
     override fun wrapAsJavaObject(
         cx: Context,
-        scope: VarScope?,
+        scope: Scriptable?,
         javaObject: Any,
         staticType: TypeInfo?
     ): Scriptable? {
@@ -97,7 +96,7 @@ object RhinoWrapFactory : WrapFactory() {
 
     override fun wrapJavaClass(
         cx: Context,
-        scope: VarScope,
+        scope: Scriptable,
         javaClass: Class<*>
     ): Scriptable {
         // java.lang.Thread 只给 sleep（见 ScriptThread）
@@ -114,14 +113,14 @@ object RhinoWrapFactory : WrapFactory() {
     }
 
     private fun wrapOrNull(
-        scope: VarScope?,
+        scope: Scriptable?,
         javaObject: Any,
         staticType: Class<*>?
     ): Scriptable? {
         return factories[javaObject.javaClass]?.wrap(scope, javaObject, staticType)
     }
 
-    private fun runtimeType(scope: VarScope?, javaObject: Any): TypeInfo {
+    private fun runtimeType(scope: Scriptable?, javaObject: Any): TypeInfo {
         val typeFactory = scope?.let {
             TypeInfoFactory.getOrElse(it, TypeInfoFactory.GLOBAL)
         } ?: TypeInfoFactory.GLOBAL

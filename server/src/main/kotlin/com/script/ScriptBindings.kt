@@ -1,12 +1,10 @@
 package com.script
 
 import com.script.rhino.RhinoScriptEngine
-import org.htmlunit.corejs.javascript.ConcurrentNativeObject
-import org.htmlunit.corejs.javascript.Context
-import org.htmlunit.corejs.javascript.NativeObject
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.ScriptableObject
-import org.htmlunit.corejs.javascript.TopLevel
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.NativeObject
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.ScriptableObject
 
 class SharedGlobalStateHandle internal constructor(
     internal val key: String,
@@ -14,35 +12,34 @@ class SharedGlobalStateHandle internal constructor(
 )
 
 /**
- * 脚本求值作用域:根标准对象的 isolate(对齐上游 TopLevel.createIsolate 范式)。
- * 顶层声明和注入绑定保留在当前作用域;指定共享键时,显式 globalThis/global
- * 指向来源级真实全局对象,恢复旧版书源跨规则保存配置状态的语义。
+ * 脚本求值作用域：作用域对象本身就是这次求值的全局对象（Rhino 1.8 没有独立的 globalThis），
+ * 原型链指向标准对象。顶层声明和注入绑定保留在当前作用域；指定共享键时，显式
+ * globalThis/global 指向来源级真实全局对象，恢复旧版书源跨规则保存配置状态的语义。
  */
-class ScriptBindings : TopLevel(newIsolateGlobal()) {
+class ScriptBindings : NativeObject() {
 
     init {
-        copyBuiltins(root, false)
-        copyAssociatedValue(root)
+        prototype = root
+        parentScope = null
+        defineGlobalAliases(this, this)
     }
+
+    /** 本作用域即全局对象 */
+    val globalThis: Scriptable get() = this
 
     /**
      * 把本作用域挂到 [parent] 之下:父层定义(jsLib/CryptoJS 共享库或
      * 全新标准对象)对本作用域可读,写入仍落本作用域。
      */
-    fun chainTo(parent: TopLevel, sharedGlobalState: SharedGlobalStateHandle? = null) {
-        copyBuiltins(parent, false)
-        copyAssociatedValue(parent)
+    fun chainTo(parent: Scriptable, sharedGlobalState: SharedGlobalStateHandle? = null) {
         if (sharedGlobalState == null) {
-            globalThis.prototype = parent.globalThis
+            prototype = parent
             return
         }
 
-        val sharedGlobal = getSharedGlobal(sharedGlobalState, parent.globalThis)
-        globalThis.prototype = sharedGlobal
-        globalThis.put("globalThis", globalThis, sharedGlobal)
-        globalThis.setAttributes("globalThis", ScriptableObject.DONTENUM)
-        globalThis.put("global", globalThis, sharedGlobal)
-        globalThis.setAttributes("global", ScriptableObject.DONTENUM)
+        val sharedGlobal = getSharedGlobal(sharedGlobalState, parent)
+        prototype = sharedGlobal
+        defineGlobalAliases(this, sharedGlobal)
     }
 
     operator fun set(key: String, value: Any?) {
@@ -73,7 +70,7 @@ class ScriptBindings : TopLevel(newIsolateGlobal()) {
         private val sharedGlobals = HashMap<String, SharedGlobalObject>()
         private val sharedGlobalGenerations = HashMap<String, Long>()
 
-        private val root: TopLevel by lazy {
+        private val root: ScriptableObject by lazy {
             RhinoScriptEngine.initialize()
             val cx = Context.enter()
             try {
@@ -119,9 +116,9 @@ class ScriptBindings : TopLevel(newIsolateGlobal()) {
             return synchronized(sharedGlobalLock) {
                 val generation = sharedGlobalGenerations.getOrPut(handle.key) { 0L }
                 if (generation != handle.generation) {
-                    SharedGlobalObject(parent)
+                    newSharedGlobal(parent)
                 } else {
-                    sharedGlobals.getOrPut(handle.key) { SharedGlobalObject(parent) }
+                    sharedGlobals.getOrPut(handle.key) { newSharedGlobal(parent) }
                 }
             }
         }
@@ -139,26 +136,24 @@ class ScriptBindings : TopLevel(newIsolateGlobal()) {
             }
         }
 
-        private fun newIsolateGlobal(): ScriptableObject {
-            val global = NativeObject()
-            global.prototype = root.globalThis
-            global.parentScope = null
-            global.put("globalThis", global, global)
-            global.setAttributes("globalThis", ScriptableObject.DONTENUM)
-            global.put("global", global, global)
-            global.setAttributes("global", ScriptableObject.DONTENUM)
-            return global
+        private fun defineGlobalAliases(target: ScriptableObject, value: Scriptable) {
+            target.put("globalThis", target, value)
+            target.setAttributes("globalThis", ScriptableObject.DONTENUM)
+            target.put("global", target, value)
+            target.setAttributes("global", ScriptableObject.DONTENUM)
         }
 
-        private class SharedGlobalObject(parent: Scriptable) : ConcurrentNativeObject() {
+        /** 共享全局对象会被多个线程同时读写，用官方 Rhino 的线程安全属性表创建 */
+        private fun newSharedGlobal(parent: Scriptable): SharedGlobalObject {
+            return RhinoScriptEngine.withThreadSafeObjects { SharedGlobalObject(parent) }
+        }
+
+        private class SharedGlobalObject(parent: Scriptable) : NativeObject() {
 
             init {
                 prototype = parent
                 parentScope = null
-                put("globalThis", this, this)
-                setAttributes("globalThis", ScriptableObject.DONTENUM)
-                put("global", this, this)
-                setAttributes("global", ScriptableObject.DONTENUM)
+                defineGlobalAliases(this, this)
             }
         }
     }

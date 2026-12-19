@@ -8,8 +8,8 @@ hikari = "7.1.0"
 sqlite = "3.55.0.0"
 postgresql = "42.7.15"
 bcrypt = "0.10.2"
-# LegadoTeam 定制的 JS 引擎，随仓库附带在 third_party/maven
-htmlunit-core-js = "5.3.0-legado.4"
+# JS 引擎：官方 Mozilla Rhino。升级到 2.0 时要检查 jsLib 函数里默认的 this（见 com.script.RealmScope）
+rhino = "1.9.3"
 okhttp = "5.5.1"
 jsoup = "1.24.1"
 jsoupxpath = "2.5.5"
@@ -50,7 +50,8 @@ bcrypt = { module = "at.favre.lib:bcrypt", version.ref = "bcrypt" }
 
 # 书源引擎（移植自阅读）
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
-htmlunit-core-js = { module = "org.htmlunit:htmlunit-core-js", version.ref = "htmlunit-core-js" }
+rhino = { module = "org.mozilla:rhino", version.ref = "rhino" }
+rhino-xml = { module = "org.mozilla:rhino-xml", version.ref = "rhino" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 jsoupxpath = { module = "cn.wanghaomiao:JsoupXpath", version.ref = "jsoupxpath" }

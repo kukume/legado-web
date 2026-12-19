@@ -2,38 +2,30 @@ package com.script.rhino
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
-import org.htmlunit.corejs.javascript.CompilerEnvirons
-import org.htmlunit.corejs.javascript.Context
-import org.htmlunit.corejs.javascript.ContextFactory
-import org.htmlunit.corejs.javascript.ErrorReporter
-import org.htmlunit.corejs.javascript.Evaluator
-import org.htmlunit.corejs.javascript.Function
-import org.htmlunit.corejs.javascript.FunctionCompileSpec
-import org.htmlunit.corejs.javascript.Parser
-import org.htmlunit.corejs.javascript.Script
-import org.htmlunit.corejs.javascript.ScriptRuntime
-import org.htmlunit.corejs.javascript.ScriptableObject
-import org.htmlunit.corejs.javascript.Token
-import org.htmlunit.corejs.javascript.TopLevel
-import org.htmlunit.corejs.javascript.VarScope
-import org.htmlunit.corejs.javascript.ast.AstNode
-import org.htmlunit.corejs.javascript.ast.BreakStatement
-import org.htmlunit.corejs.javascript.ast.CatchClause
-import org.htmlunit.corejs.javascript.ast.ContinueStatement
-import org.htmlunit.corejs.javascript.ast.FunctionNode
-import org.htmlunit.corejs.javascript.ast.Name
-import org.htmlunit.corejs.javascript.ast.NodeVisitor
-import org.htmlunit.corejs.javascript.ast.ObjectProperty
-import org.htmlunit.corejs.javascript.ast.ParenthesizedExpression
-import org.htmlunit.corejs.javascript.ast.PropertyGet
-import org.htmlunit.corejs.javascript.ast.Scope
-import org.htmlunit.corejs.javascript.ast.UnaryExpression
-import org.htmlunit.corejs.javascript.ast.VariableDeclaration
-import org.htmlunit.corejs.javascript.ast.VariableInitializer
-import org.htmlunit.corejs.javascript.ast.WithStatement
-import org.htmlunit.corejs.javascript.xml.XMLLib
-import org.htmlunit.corejs.javascript.xmlimpl.XMLLoaderImpl
-import java.util.function.Consumer
+import org.mozilla.javascript.CompilerEnvirons
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.ContextFactory
+import org.mozilla.javascript.ErrorReporter
+import org.mozilla.javascript.Parser
+import org.mozilla.javascript.Script
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.ScriptableObject
+import org.mozilla.javascript.Token
+import org.mozilla.javascript.ast.AstNode
+import org.mozilla.javascript.ast.BreakStatement
+import org.mozilla.javascript.ast.CatchClause
+import org.mozilla.javascript.ast.ContinueStatement
+import org.mozilla.javascript.ast.FunctionNode
+import org.mozilla.javascript.ast.Name
+import org.mozilla.javascript.ast.NodeVisitor
+import org.mozilla.javascript.ast.ObjectProperty
+import org.mozilla.javascript.ast.ParenthesizedExpression
+import org.mozilla.javascript.ast.PropertyGet
+import org.mozilla.javascript.ast.Scope
+import org.mozilla.javascript.ast.UnaryExpression
+import org.mozilla.javascript.ast.VariableDeclaration
+import org.mozilla.javascript.ast.VariableInitializer
+import org.mozilla.javascript.ast.WithStatement
 import kotlin.coroutines.CoroutineContext
 
 class RhinoContext(factory: ContextFactory) : Context(factory) {
@@ -41,105 +33,37 @@ class RhinoContext(factory: ContextFactory) : Context(factory) {
     var coroutineContext: CoroutineContext? = null
     var allowScriptRun = false
     var recursiveCount = 0
-    private var compatibilityScope: VarScope? = null
-    private var compatibilityScopeSpecified = false
+    /** 正在执行的这次调用的作用域，供标准对象领域转发变量（见 RealmScope） */
+    var currentCallScope: Scriptable? = null
+    /** 为 true 时新建的对象使用线程安全的属性表（FEATURE_THREAD_SAFE_OBJECTS） */
+    var threadSafeObjects = false
 
-    override fun initStandardObjects(scope: TopLevel?, sealedScope: Boolean): TopLevel {
-        return super.initStandardObjects(scope, sealedScope).also {
-            XMLLoaderImpl().load(it, sealedScope)
+    override fun initStandardObjects(scope: ScriptableObject?, sealed: Boolean): ScriptableObject {
+        return super.initStandardObjects(scope, sealed).also {
             // JSON 的延迟初始化会提前发布对象；在共享作用域前先装齐 parse/stringify。
             ScriptableObject.getProperty(it, "JSON")
         }
     }
 
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun getE4xImplementationFactory(): XMLLib.Factory {
-        return XMLLoaderImpl().factory
-    }
-
-    override fun compileString(
-        source: String,
-        compiler: Evaluator?,
-        compilationErrorReporter: ErrorReporter?,
-        sourceName: String?,
-        lineno: Int,
-        securityDomain: Any?,
-        compilerEnvironsProcessor: Consumer<CompilerEnvirons>?,
-    ): Script {
-        val resolvedSourceName = sourceName ?: "<Unknown source>"
-        val normalizedSource = normalizeLegacySource(
-            source,
-            resolvedSourceName,
-            lineno,
-            compilationErrorReporter ?: errorReporter,
-            if (compatibilityScopeSpecified) compatibilityScope else currentRuntimeScope(),
-        )
-        return super.compileString(
-            normalizedSource,
-            compiler,
-            compilationErrorReporter,
-            resolvedSourceName,
-            lineno,
-            securityDomain,
-            compatibilityProcessor(compilerEnvironsProcessor),
-        )
-    }
-
-    override fun compileFunction(
-        scope: VarScope,
-        source: String,
-        compiler: Evaluator?,
-        compilationErrorReporter: ErrorReporter?,
-        sourceName: String?,
-        lineno: Int,
-        securityDomain: Any?,
-    ): Function {
-        val resolvedSourceName = sourceName ?: "<Unknown source>"
-        return compileFunction(
-            FunctionCompileSpec.fromSource(
-                normalizeLegacySource(
-                    source,
-                    resolvedSourceName,
-                    lineno,
-                    compilationErrorReporter ?: errorReporter,
-                    scope,
-                    functionSource = true,
-                ),
-                scope,
-            )
-                .sourceName(resolvedSourceName)
-                .lineno(lineno)
-                .securityDomain(securityDomain)
-                .compiler(compiler)
-                .compilationErrorReporter(compilationErrorReporter)
-                .compilerEnvironsProcessor(compatibilityProcessor(null))
-                .build()
-        )
-    }
-
+    /**
+     * 编译入口：先做旧书源 let/const 兼容改写再编译。
+     * 官方 Rhino 的 compileString 带编译器参数的重载是包内可见的 final 方法，
+     * eval 与 Function 构造器走的内部编译不经过这里，这两条路径不做改写。
+     */
     fun compileWithCompatibility(
         source: String,
         sourceName: String,
         lineNumber: Int,
-        scope: VarScope? = null,
+        scope: Scriptable? = null,
     ): Script {
-        val previousScope = compatibilityScope
-        val previousScopeSpecified = compatibilityScopeSpecified
-        compatibilityScope = scope
-        compatibilityScopeSpecified = true
-        return try {
-            compileString(source, sourceName, lineNumber, null)
-        } finally {
-            compatibilityScope = previousScope
-            compatibilityScopeSpecified = previousScopeSpecified
-        }
-    }
-
-    private fun compatibilityProcessor(
-        delegate: Consumer<CompilerEnvirons>?,
-    ): Consumer<CompilerEnvirons> = Consumer { environs ->
-        delegate?.accept(environs)
-        environs.setXmlAvailable(true)
+        val normalizedSource = normalizeLegacySource(
+            source,
+            sourceName,
+            lineNumber,
+            errorReporter,
+            scope,
+        )
+        return compileString(normalizedSource, sourceName, lineNumber, null)
     }
 
     private fun normalizeLegacySource(
@@ -147,7 +71,7 @@ class RhinoContext(factory: ContextFactory) : Context(factory) {
         sourceName: String,
         lineNumber: Int,
         reporter: ErrorReporter,
-        runtimeScope: VarScope?,
+        runtimeScope: Scriptable?,
         functionSource: Boolean = false,
     ): String {
         val hasConst = source.contains("const")
@@ -156,7 +80,6 @@ class RhinoContext(factory: ContextFactory) : Context(factory) {
 
         val environs = CompilerEnvirons().apply {
             initFromContext(this@RhinoContext)
-            setXmlAvailable(true)
         }
         val root = Parser(environs, reporter).parse(source, sourceName, lineNumber)
         val outerFunction = if (functionSource) root.firstChild as? FunctionNode else null
@@ -257,10 +180,6 @@ class RhinoContext(factory: ContextFactory) : Context(factory) {
             replacement.toCharArray(result, position)
         }
         return result.concatToString()
-    }
-
-    private fun currentRuntimeScope(): VarScope? {
-        return if (ScriptRuntime.hasTopCall(this)) ScriptRuntime.getTopCallScope(this) else null
     }
 
     private data class LegacyBlockDeclaration(

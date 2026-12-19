@@ -2,24 +2,23 @@ package com.script.rhino
 
 import io.legado.app.utils.LruCache
 import com.script.CompiledScript
+import com.script.RealmScope
 import com.script.ScriptBindings
 import com.script.ScriptException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
-import org.htmlunit.corejs.javascript.Callable
-import org.htmlunit.corejs.javascript.ConsString
-import org.htmlunit.corejs.javascript.Context
-import org.htmlunit.corejs.javascript.ContextFactory
-import org.htmlunit.corejs.javascript.ContinuationPending
-import org.htmlunit.corejs.javascript.JavaScriptException
-import org.htmlunit.corejs.javascript.RhinoException
-import org.htmlunit.corejs.javascript.Script
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.ScriptableObject
-import org.htmlunit.corejs.javascript.TopLevel
-import org.htmlunit.corejs.javascript.Undefined
-import org.htmlunit.corejs.javascript.VarScope
-import org.htmlunit.corejs.javascript.Wrapper
+import org.mozilla.javascript.Callable
+import org.mozilla.javascript.ConsString
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.ContextFactory
+import org.mozilla.javascript.ContinuationPending
+import org.mozilla.javascript.JavaScriptException
+import org.mozilla.javascript.RhinoException
+import org.mozilla.javascript.Script
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.ScriptableObject
+import org.mozilla.javascript.Undefined
+import org.mozilla.javascript.Wrapper
 import java.io.IOException
 import java.io.Reader
 import java.io.StringReader
@@ -52,19 +51,19 @@ object RhinoScriptEngine {
     }
 
     @Throws(ScriptException::class)
-    fun eval(js: String, scope: VarScope): Any? {
+    fun eval(js: String, scope: Scriptable): Any? {
         return eval(StringReader(js), scope, null)
     }
 
     @Throws(ScriptException::class)
-    fun eval(js: String, scope: VarScope, coroutineContext: CoroutineContext?): Any? {
+    fun eval(js: String, scope: Scriptable, coroutineContext: CoroutineContext?): Any? {
         return eval(StringReader(js), scope, coroutineContext)
     }
 
     @Throws(ScriptException::class)
     fun eval(
         reader: Reader,
-        scope: VarScope,
+        scope: Scriptable,
         coroutineContext: CoroutineContext? = null
     ): Any? {
         val cx = Context.enter() as RhinoContext
@@ -73,6 +72,8 @@ object RhinoScriptEngine {
             cx.coroutineContext = coroutineContext
         }
         cx.allowScriptRun = true
+        val previousCallScope = cx.currentCallScope
+        cx.currentCallScope = scope
         cx.recursiveCount++
         val ret: Any?
         var source = ""
@@ -82,7 +83,7 @@ object RhinoScriptEngine {
             source = reader.readText()
             sourceName = registerSource(source)
             val script = cx.compileWithCompatibility(source, sourceName, 1, scope)
-            ret = script.exec(cx, scope, topLevelThis(scope))
+            ret = script.exec(cx, scope, scope)
         } catch (re: RhinoException) {
             throw createScriptException(re, source, sourceName)
         } catch (var14: IOException) {
@@ -90,6 +91,7 @@ object RhinoScriptEngine {
         } finally {
             cx.coroutineContext = previousCoroutineContext
             cx.allowScriptRun = false
+            cx.currentCallScope = previousCallScope
             cx.recursiveCount--
             Context.exit()
         }
@@ -97,17 +99,19 @@ object RhinoScriptEngine {
     }
 
     @Throws(ScriptException::class)
-    suspend fun evalSuspend(js: String, scope: VarScope): Any? {
+    suspend fun evalSuspend(js: String, scope: Scriptable): Any? {
         return evalSuspend(StringReader(js), scope)
     }
 
     @Throws(ContinuationPending::class)
-    suspend fun evalSuspend(reader: Reader, scope: VarScope): Any? {
+    suspend fun evalSuspend(reader: Reader, scope: Scriptable): Any? {
         val cx = Context.enter() as RhinoContext
         Context.exit()
         var ret: Any?
         withContext(RhinoContextElement(cx)) {
             cx.allowScriptRun = true
+            val previousCallScope = cx.currentCallScope
+            cx.currentCallScope = scope
             cx.recursiveCount++
             var source = ""
             var sourceName = UNKNOWN_SOURCE_NAME
@@ -138,21 +142,28 @@ object RhinoScriptEngine {
                 throw ScriptException(var14)
             } finally {
                 cx.allowScriptRun = false
+                cx.currentCallScope = previousCallScope
                 cx.recursiveCount--
             }
         }
         return unwrapReturnValue(ret)
     }
 
-    /** 全新一套标准对象顶层作用域,可作 chainTo 的父层复用 */
-    fun newStandardTopLevel(): TopLevel {
-        val cx = Context.enter()
+    /** 在 [block] 里新建的 JS 对象使用线程安全的属性表 */
+    fun <T> withThreadSafeObjects(block: () -> T): T {
+        val cx = Context.enter() as RhinoContext
+        val previous = cx.threadSafeObjects
+        cx.threadSafeObjects = true
         try {
-            return cx.initStandardObjects()
+            return block()
         } finally {
+            cx.threadSafeObjects = previous
             Context.exit()
         }
     }
+
+    /** 全新一套标准对象顶层作用域,可作 chainTo 的父层复用 */
+    fun newStandardTopLevel(): ScriptableObject = RealmScope.create()
 
     /** 对齐旧语义:每次调用挂接一套全新标准对象,脚本对内建原型的改动不跨调用泄漏 */
     fun getRuntimeScope(bindings: ScriptBindings): ScriptBindings {
@@ -278,10 +289,6 @@ object RhinoScriptEngine {
         }.trimEnd()
     }
 
-    internal fun topLevelThis(scope: VarScope): Scriptable {
-        return ScriptableObject.getTopLevelScope(scope).globalThis
-    }
-
     init {
         ContextFactory.initGlobal(object : ContextFactory() {
 
@@ -301,12 +308,7 @@ object RhinoScriptEngine {
                 return when (featureIndex) {
                     Context.FEATURE_E4X -> true
                     Context.FEATURE_ENABLE_JAVA_MAP_ACCESS -> true
-                    // 非严格裸调用的 this 取当次顶层调用作用域的 globalThis:
-                    // jsLib 函数经 this.java/this.cache 访问书源执行环境的惯用法依赖此语义
-                    Context.FEATURE_LEGADO_DYNAMIC_DEFAULT_THIS -> true
-                    // 间接 eval((0,eval)/别名调用)与 Function 构造器在当次顶层调用作用域
-                    // 求值:被 eval 的书源代码经此可见 java/cookie 等运行时绑定
-                    Context.FEATURE_LEGADO_DYNAMIC_EVAL_REALM -> true
+                    Context.FEATURE_THREAD_SAFE_OBJECTS -> (cx as? RhinoContext)?.threadSafeObjects == true
                     else -> super.hasFeature(cx, featureIndex)
                 }
             }
@@ -320,7 +322,7 @@ object RhinoScriptEngine {
             override fun doTopCall(
                 callable: Callable,
                 cx: Context,
-                scope: VarScope,
+                scope: Scriptable,
                 thisObj: Scriptable?,
                 args: Array<Any>
             ): Any? {
@@ -335,7 +337,7 @@ object RhinoScriptEngine {
             override fun doTopCall(
                 script: Script,
                 cx: Context,
-                scope: VarScope,
+                scope: Scriptable,
                 thisObj: Scriptable?
             ): Any? {
                 try {

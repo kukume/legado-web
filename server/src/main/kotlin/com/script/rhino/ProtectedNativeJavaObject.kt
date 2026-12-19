@@ -1,7 +1,6 @@
 package com.script.rhino
 
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.VarScope
+import org.mozilla.javascript.Scriptable
 
 /**
  * 允许脚本访问对象，但屏蔽其中指定的方法名。
@@ -9,7 +8,7 @@ import org.htmlunit.corejs.javascript.VarScope
  * 屏蔽 openConnection / openStream 等发起网络请求的方法，避免绕过内网防护。
  */
 class ProtectedNativeJavaObject(
-    scope: VarScope?,
+    scope: Scriptable?,
     javaObject: Any,
     staticType: Class<*>?,
     private val protectedName: Set<String>,

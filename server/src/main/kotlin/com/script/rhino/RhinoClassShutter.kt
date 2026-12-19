@@ -24,10 +24,9 @@
  */
 package com.script.rhino
 
-import org.htmlunit.corejs.javascript.ClassShutter
-import org.htmlunit.corejs.javascript.Context
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.VarScope
+import org.mozilla.javascript.ClassShutter
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.Scriptable
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.lang.reflect.Member
@@ -105,7 +104,7 @@ object RhinoClassShutter : ClassShutter {
             "cn.hutool.core.util.ReflectUtil",
             "cn.hutool.core.util.SerializeUtil",
             "cn.hutool.core.util.ClassUtil",
-            "org.htmlunit.corejs.javascript.DefiningClassLoader",
+            "org.mozilla.javascript.DefiningClassLoader",
             "okio.JvmSystemFileSystem",
             "okio.JvmFileHandle",
             "okio.NioSystemFileSystem",
@@ -206,7 +205,7 @@ object RhinoClassShutter : ClassShutter {
         return true
     }
 
-    fun wrapJavaClass(scope: VarScope, javaClass: Class<*>): Scriptable {
+    fun wrapJavaClass(scope: Scriptable, javaClass: Class<*>): Scriptable {
         return when (javaClass) {
             System::class.java -> {
                 ProtectedNativeJavaClass(scope, javaClass, systemClassProtectedName)

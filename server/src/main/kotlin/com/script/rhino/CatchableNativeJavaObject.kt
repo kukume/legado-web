@@ -1,26 +1,25 @@
 package com.script.rhino
 
-import org.htmlunit.corejs.javascript.Context
-import org.htmlunit.corejs.javascript.Function
-import org.htmlunit.corejs.javascript.NativeJavaArray
-import org.htmlunit.corejs.javascript.NativeJavaList
-import org.htmlunit.corejs.javascript.NativeJavaMap
-import org.htmlunit.corejs.javascript.NativeJavaMethod
-import org.htmlunit.corejs.javascript.NativeJavaObject
-import org.htmlunit.corejs.javascript.Scriptable
-import org.htmlunit.corejs.javascript.Undefined
-import org.htmlunit.corejs.javascript.VarScope
-import org.htmlunit.corejs.javascript.Wrapper
-import org.htmlunit.corejs.javascript.lc.type.TypeInfo
-import org.htmlunit.corejs.javascript.lc.type.TypeInfoFactory
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.Function
+import org.mozilla.javascript.NativeJavaArray
+import org.mozilla.javascript.NativeJavaList
+import org.mozilla.javascript.NativeJavaMap
+import org.mozilla.javascript.NativeJavaMethod
+import org.mozilla.javascript.NativeJavaObject
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.Undefined
+import org.mozilla.javascript.Wrapper
+import org.mozilla.javascript.lc.type.TypeInfo
+import org.mozilla.javascript.lc.type.TypeInfoFactory
 
 open class CatchableNativeJavaObject(
-    scope: VarScope?,
+    scope: Scriptable?,
     javaObject: Any,
     staticType: TypeInfo,
 ) : NativeJavaObject(scope, javaObject, staticType) {
 
-    constructor(scope: VarScope?, javaObject: Any, staticType: Class<*>?) :
+    constructor(scope: Scriptable?, javaObject: Any, staticType: Class<*>?) :
         this(
             scope,
             javaObject,
@@ -43,7 +42,7 @@ open class CatchableNativeJavaObject(
 }
 
 internal class CatchableNativeJavaList(
-    scope: VarScope?,
+    scope: Scriptable?,
     javaObject: Any,
     staticType: TypeInfo,
     private val declaredElementType: TypeInfo? = null,
@@ -104,7 +103,7 @@ internal class CatchableNativeJavaList(
 }
 
 internal class CatchableNativeJavaMap(
-    scope: VarScope?,
+    scope: Scriptable?,
     javaObject: Any,
     staticType: TypeInfo,
 ) : NativeJavaMap(scope, javaObject, staticType) {
@@ -125,7 +124,7 @@ internal class CatchableNativeJavaMap(
 }
 
 internal class CatchableNativeJavaArray(
-    scope: VarScope?,
+    scope: Scriptable?,
     javaObject: Any,
     staticType: TypeInfo,
 ) : NativeJavaArray(scope, javaObject, staticType) {
@@ -171,19 +170,19 @@ private class CatchableJavaFunction(
 
     override fun call(
         context: Context,
-        scope: VarScope,
-        thisObject: Scriptable,
+        scope: Scriptable,
+        thisObject: Scriptable?,
         arguments: Array<Any>,
     ): Any? {
         return catchJavaInvocation {
-            val target = if (thisObject.hasJavaReceiver()) thisObject else receiver
+            val target = thisObject?.takeIf { it.hasJavaReceiver() } ?: receiver
             function.call(context, scope, target, arguments)
         }
     }
 
     override fun construct(
         context: Context,
-        scope: VarScope,
+        scope: Scriptable,
         arguments: Array<Any>,
     ): Scriptable {
         return catchJavaInvocation {

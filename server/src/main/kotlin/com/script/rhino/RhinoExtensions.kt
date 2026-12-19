@@ -2,7 +2,7 @@ package com.script.rhino
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
-import org.htmlunit.corejs.javascript.Context
+import org.mozilla.javascript.Context
 import kotlin.contracts.ExperimentalContracts
 import kotlin.contracts.InvocationKind
 import kotlin.contracts.contract
@@ -22,7 +22,7 @@ inline fun <T> suspendContinuation(crossinline block: suspend CoroutineScope.() 
     contract {
         callsInPlace(block, InvocationKind.EXACTLY_ONCE)
     }
-    // HtmlUnit 5.3 continuations retain interpreter state tied to one Context;
+    // Rhino continuations retain interpreter state tied to one Context;
     // crossing coroutine dispatchers with that state can leave the script suspended.
     return runBlocking { block() }
 }

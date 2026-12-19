@@ -16,7 +16,6 @@ WORKDIR /src
 COPY settings.gradle.kts build.gradle.kts gradle.properties ./
 # 依赖版本目录（libs.versions.toml）
 COPY gradle/libs.versions.toml ./gradle/
-COPY third_party ./third_party
 COPY server ./server
 COPY --from=web /web/dist ./server/src/main/resources/static
 RUN gradle :server:buildFatJar --no-daemon -q
