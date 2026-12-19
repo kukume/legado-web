@@ -11,6 +11,14 @@
 
 > 本项目不内置任何书源，只提供通用的规则解析工具。请遵守所在地法律，仅用于合法获取的内容。
 
+## 插件
+
+配合自己部署的服务使用，在编辑器或浏览器里阅读书架上的书，进度自动同步（只支持文字书）。安装后在插件设置里填写服务器地址和 API Key（在网页“我的 → API Key”中创建）：
+
+- **IntelliJ IDEA 等 JetBrains IDE**：[JetBrains Marketplace](https://plugins.jetbrains.com/plugin/35535-legado)
+- **VS Code**：[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=kukume.legado)
+- **Chrome**：[Chrome 应用商店](https://chromewebstore.google.com/detail/legado/njappejehnajddonoeobmipfighpfhnd)
+
 ## 快速开始
 
 ### Docker
