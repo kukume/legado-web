@@ -3,14 +3,40 @@
 # 添加 DOCKERHUB_USERNAME 和 DOCKERHUB_TOKEN（Docker Hub 的访问令牌，权限 Read & Write）；没有添加时只发布到 ghcr.io）
 # - 推送到默认分支（或在 Actions 页面手动运行）：发布 latest 和构建时间标签（北京时间，如 20261024-1530）
 # - 推送 v* 标签（如 v1.2.3）：发布 1.2.3 和构建时间标签（不更新 latest）
-# - Pull Request、其他分支：只构建检查，不发布
+# - Pull Request：只构建检查，不发布
+# 只有影响镜像内容的文件（代码、依赖、构建配置）变化时才运行，只改文档、测试等不运行；
+# 推送标签时不受文件限制，总是运行。Dockerfile 里新增要复制的文件时，下面的 paths 也要加上
 name: Docker
 
 on:
   push:
     branches: [main, master]
     tags: ["v*"]
+    paths:
+      - "server/**"
+      - "!server/src/test/**"
+      - "web/**"
+      - "docker/**"
+      - "gradle/libs.versions.toml"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/docker.yml"
+      - "!**/*.md"
   pull_request:
+    paths:
+      - "server/**"
+      - "!server/src/test/**"
+      - "web/**"
+      - "docker/**"
+      - "gradle/libs.versions.toml"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/docker.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 concurrency:
