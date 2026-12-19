@@ -917,6 +917,7 @@
   "再次输入密码": "Enter the password again",
   "请输入邀请码": "Enter an invite code",
   "创建管理员": "Create admin",
+  "连不上服务器：{0}": "Cannot reach the server: {0}",
   "系统已关闭注册，请联系管理员。": "Registration is closed. Please contact the admin.",
   "刷新失败：{0}": "Refresh failed: {0}",
   "本章仍不完整，书源后续页面获取失败，可稍后再试": "This chapter is still incomplete because later pages couldn't be fetched from the source. Try again later.",

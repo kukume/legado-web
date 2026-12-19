@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NForm, NFormItem, NInput, NTabs, NTabPane, NAlert, useMessage } from 'naive-ui'
+import { NButton, NForm, NFormItem, NInput, NTabs, NTab, NAlert, useMessage } from 'naive-ui'
 import { useAuthStore } from '@/stores/auth'
 import CapCaptcha from '@/components/CapCaptcha.vue'
 import { LOCALES, locale, setLocale, t } from '@/i18n'
@@ -21,9 +21,14 @@ const canRegister = computed(() => firstUser.value || mode.value !== 'closed')
 const needInvite = computed(() => !firstUser.value && mode.value === 'invite')
 const captcha = computed(() => auth.config?.captcha ?? null)
 const captchaToken = ref('')
+/** 读不到服务器配置时不显示表单：不知道是不是第一个用户、要不要邀请码 */
+const configError = ref('')
+const configLoading = ref(false)
 const capRef = ref<InstanceType<typeof CapCaptcha>>()
 
-onMounted(async () => {
+async function loadConfig() {
+  configLoading.value = true
+  configError.value = ''
   try {
     await auth.loadConfig()
     if (firstUser.value) tab.value = 'register'
@@ -33,9 +38,13 @@ onMounted(async () => {
       tab.value = 'register'
     }
   } catch (e: any) {
-    message.error(e.message)
+    configError.value = e.message
+  } finally {
+    configLoading.value = false
   }
-})
+}
+
+onMounted(loadConfig)
 
 async function submit() {
   if (!form.username || !form.password) return message.warning(t('请输入用户名和密码'))
@@ -72,12 +81,22 @@ async function submit() {
         <h1>{{ auth.siteName }}</h1>
         <p class="muted">{{ t('自建书源 · 多端同步的网页阅读器') }}</p>
       </div>
+      <template v-if="!auth.config">
+        <n-alert v-if="configError" type="error" :bordered="false" style="margin-bottom: 16px">
+          {{ t('连不上服务器：{0}', [configError]) }}
+        </n-alert>
+        <n-button block size="large" :loading="configLoading" :disabled="configLoading" @click="loadConfig">
+          {{ configLoading ? t('加载中…') : t('重试') }}
+        </n-button>
+      </template>
+      <template v-else>
       <n-alert v-if="firstUser" type="info" :bordered="false" style="margin-bottom: 16px">
         {{ t('系统还没有用户，第一个注册的账号将成为管理员。') }}
       </n-alert>
       <n-tabs v-model:value="tab" type="segment" animated>
-        <n-tab-pane name="login" :tab="t('登录')" :disabled="!!firstUser" />
-        <n-tab-pane v-if="canRegister" name="register" :tab="t('注册')" />
+        <!-- 只当切换按钮用，没有面板内容：n-tab-pane 的 tab 文字不会显示 -->
+        <n-tab name="login" :disabled="!!firstUser">{{ t('登录') }}</n-tab>
+        <n-tab v-if="canRegister" name="register">{{ t('注册') }}</n-tab>
       </n-tabs>
       <n-form style="margin-top: 16px" @submit.prevent="submit">
         <n-form-item :label="t('用户名')" :show-feedback="false" style="margin-bottom: 14px">
@@ -109,6 +128,7 @@ async function submit() {
         </n-button>
       </n-form>
       <p v-if="!canRegister && tab === 'login'" class="muted hint">{{ t('系统已关闭注册，请联系管理员。') }}</p>
+      </template>
       <div class="langs">
         <button v-for="l in LOCALES" :key="l.value" type="button" :class="{ on: l.value === locale }" @click="l.value !== locale && setLocale(l.value)">
           {{ l.label }}
