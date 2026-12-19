@@ -14,11 +14,12 @@ import io.legado.app.help.source.getBookType
 import io.legado.app.model.Debug
 import io.legado.app.utils.GSON
 import io.legado.app.utils.NetworkUtils
+import io.legado.app.utils.ignoreErrors
 
 object JsSourceMarshaller {
 
     private fun debugLog(sourceUrl: String, message: String) {
-        runCatching { Debug.log(sourceUrl, message) }
+        ignoreErrors { Debug.log(sourceUrl, message) }
     }
 
     fun validateBookType(raw: Int): Int? {

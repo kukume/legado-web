@@ -21,12 +21,9 @@ import io.legado.app.help.source.SourceHelp
 import io.legado.app.help.source.SourceVerificationHelp
 import io.legado.app.help.source.shouldSuppressSourceNavigation
 import io.legado.app.help.source.VerificationResult
-import io.legado.app.help.source.getSourceType
-import io.legado.app.help.source.clearExploreKindsCache
 import io.legado.app.help.engine.Engine
 import io.legado.app.help.engine.EngineContext
 import io.legado.app.exception.UnsupportedOnServerException
-import io.legado.app.help.book.BookHelp
 import io.legado.app.model.BatchContentContext
 import io.legado.app.model.Debug
 import io.legado.app.model.analyzeRule.AnalyzeUrl
@@ -43,6 +40,7 @@ import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isMainThread
 import io.legado.app.utils.mapAsync
+import io.legado.app.utils.parseUrl
 import io.legado.app.utils.stackTraceStr
 import io.legado.app.utils.toStringArray
 import kotlinx.coroutines.Dispatchers.IO
@@ -61,7 +59,6 @@ import org.htmlunit.corejs.javascript.Wrapper
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.Charset
 import java.security.MessageDigest
@@ -550,7 +547,7 @@ interface JsExtensions : JsEncodeUtils {
      * 紧接着 jsoup 连接时用的是同一个结果，借 DNS 换绑绕过检查行不通；不跟随重定向，也不会被跳到内网
      */
     private fun guardedJsoup(urlStr: String): Connection {
-        val host = runCatching { java.net.URL(urlStr).host }.getOrNull()
+        val host = runCatching { parseUrl(urlStr).host }.getOrNull()
             ?: throw java.io.IOException("无效的地址 $urlStr")
         io.legado.web.security.NetworkGuard.checkHost(host)
         return Jsoup.connect(urlStr).sslContext(SSLHelper.unsafeSSLContext)
@@ -754,7 +751,7 @@ interface JsExtensions : JsEncodeUtils {
 
     @JavascriptInterface
     fun htmlFormat(str: String, redirectUrl: String): String {
-        val url = kotlin.runCatching { URL(redirectUrl) }.getOrNull()
+        val url = kotlin.runCatching { parseUrl(redirectUrl) }.getOrNull()
         return HtmlFormatter.formatKeepImg(str, url)
     }
 

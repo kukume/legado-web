@@ -28,6 +28,8 @@ import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isOnLineTxt
 import io.legado.app.help.book.isVideo
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * 获取正文
@@ -64,7 +66,7 @@ object BookContent {
             } catch (e: Exception) {
                 Debug.log(bookSource.bookSourceUrl, "获取正文分页出错: $url ${e.localizedMessage}")
             }
-            if (attempt == 0) kotlinx.coroutines.delay(1000)
+            if (attempt == 0) delay(1.seconds)
         }
         return null
     }
@@ -81,7 +83,7 @@ object BookContent {
         needSave: Boolean = true
     ): String {
         body ?: throw NoStackTraceException(
-            "获取网页内容失败: ${baseUrl}"
+            "获取网页内容失败: $baseUrl"
         )
         Debug.log(bookSource.bookSourceUrl, "≡获取成功:${baseUrl}")
         Debug.log(bookSource.bookSourceUrl, body, state = 40)
@@ -211,8 +213,7 @@ object BookContent {
             if (!title.isNullOrBlank()) {
                 val matchResult = AppPattern.imgRegex.find(title)
                 if (matchResult != null) {
-                    matchResult.groupValues[1]
-                    val (group1,group2) = matchResult.destructured
+                    val [group1, group2] = matchResult.destructured
                     title = if (group1 != "") {
                         group1
                     } else {
@@ -281,7 +282,7 @@ object BookContent {
             if (content.indexOf('&') > -1) {
                 content = StringEscapeUtils.unescapeHtml4(content)
             }
-            useHtmlMap.forEach { (placeholder, originalContent) ->
+            useHtmlMap.forEach { [placeholder, originalContent] ->
                 content = content.replace(placeholder, originalContent)
             }
         }

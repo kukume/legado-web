@@ -1,12 +1,12 @@
 [versions]
-kotlin = "2.4.21"
-ktor = "3.6.1"
-exposed = "1.6.1"
+kotlin = "2.5.0"
+ktor = "3.6.3"
+exposed = "1.6.2"
 coroutines = "1.11.0"
-swagger-ui = "5.35.1"
+swagger-ui = "5.36.0"
 hikari = "7.1.0"
-sqlite = "3.54.1.0"
-postgresql = "42.7.14"
+sqlite = "3.55.0.0"
+postgresql = "42.7.15"
 bcrypt = "0.10.2"
 # LegadoTeam 定制的 JS 引擎，随仓库附带在 third_party/maven
 htmlunit-core-js = "5.3.0-legado.4"
@@ -19,7 +19,7 @@ hutool = "5.8.48"
 commons-text = "1.15.0"
 brotli = "0.1.2"
 quick-transfer = "0.2.18"
-logback = "1.6.8"
+logback = "1.6.10"
 
 [libraries]
 # Ktor

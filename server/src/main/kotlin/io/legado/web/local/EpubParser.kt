@@ -157,7 +157,7 @@ class EpubParser(file: File) : Closeable {
     /** zip 内所有文件（路径 -> 条目） */
     private val entries: Map<String, ZipEntry>
     /** 小写路径 -> 实际路径：OPF / 目录里写的路径与文件大小写不一致时按不区分大小写匹配 */
-    private lateinit var lowerKeys: Map<String, String>
+    private val lowerKeys: Map<String, String>
 
     private lateinit var opfPath: String
     private val manifest = LinkedHashMap<String, Pair<String, String>>() // id -> (path, media-type)，保持 OPF 中的顺序

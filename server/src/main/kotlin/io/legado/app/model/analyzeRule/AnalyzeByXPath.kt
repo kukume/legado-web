@@ -1,5 +1,6 @@
 package io.legado.app.model.analyzeRule
 
+import io.legado.app.utils.ignoreErrors
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -29,7 +30,7 @@ class AnalyzeByXPath(doc: Any) {
         if (html1.endsWith("</tr>") || html1.endsWith("</tbody>")) {
             html1 = "<table>${html1}</table>"
         }
-        kotlin.runCatching {
+        ignoreErrors {
             if (html1.trim().startsWith("<?xml", true)) {
                 return JXDocument.create(Jsoup.parse(html1, Parser.xmlParser()))
             }
@@ -93,7 +94,7 @@ class AnalyzeByXPath(doc: Any) {
         val rules = ruleAnalyzes.splitRule("&&", "||", "%%")
 
         if (rules.size == 1) {
-            getResult(xPath)?.map {
+            getResult(xPath)?.forEach {
                 result.add(it.asString())
             }
             return result

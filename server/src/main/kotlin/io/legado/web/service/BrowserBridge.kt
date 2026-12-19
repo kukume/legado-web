@@ -11,6 +11,7 @@ import io.legado.app.help.source.SourceVerificationHelp
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
+import io.legado.app.utils.ignoreErrors
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.ForbiddenException
 import io.legado.web.auth.NotFoundException
@@ -30,6 +31,9 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * 书源脚本的“内置浏览器”（java.startBrowserAwait）和图片验证码（java.getVerificationCode）。
@@ -211,7 +215,12 @@ class BrowserBridge : SourceVerificationHelp.Handler {
         sessions.entries.removeIf { now - it.value.created > SESSION_TTL }
         val own = sourceHosts(source)
         val pageHost = url.toHttpUrlOrNull()?.host?.lowercase()
-        sessions[token] = ProxySession(userId, own + hostsOf(html) + listOfNotNull(pageHost))
+        val hosts = buildSet {
+            addAll(own)
+            addAll(hostsOf(html))
+            pageHost?.let { add(it) }
+        }
+        sessions[token] = ProxySession(userId, hosts)
         return html != null || (pageHost != null && pageHost in own)
     }
 
@@ -228,7 +237,7 @@ class BrowserBridge : SourceVerificationHelp.Handler {
         val bodyBytes = req.body?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() ?: throw BadRequestException("请求体无效") }
         if ((bodyBytes?.size ?: 0) > MAX_PROXY_BODY) throw BadRequestException("请求体过大")
         val builder = Request.Builder().url(url)
-        req.headers.forEach { (k, v) -> if (k.lowercase() !in blockedRequestHeaders && k.isNotBlank()) builder.header(k, v.take(8192)) }
+        req.headers.forEach { [k, v] -> if (k.lowercase() !in blockedRequestHeaders && k.isNotBlank()) builder.header(k, v.take(8192)) }
         builder.header(CookieManager.cookieJarHeader, "1")
         req.referer?.takeIf { it.startsWith("http", true) }?.let { builder.header("Referer", it.take(2048)) }
         val contentType = req.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
@@ -307,9 +316,9 @@ class BrowserBridge : SourceVerificationHelp.Handler {
                 p.future.complete(BrowserResult(cancel = true))
                 return
             }
-            val r = session.result()
-            r.cookies.forEach { (u, c) -> saveCookie(userId, u, c) }
-            p.future.complete(BrowserResult(r.url, r.html))
+            val [pageUrl, html, cookies] = session.result()
+            cookies.forEach { [u, c] -> saveCookie(userId, u, c) }
+            p.future.complete(BrowserResult(pageUrl, html))
             return
         }
         val cookie = result.cookie?.let { normalizeCookie(it) }
@@ -330,11 +339,11 @@ class BrowserBridge : SourceVerificationHelp.Handler {
         if (remoteBrowser == null || !url.startsWith("http", true) || !remoteEnabled()) return null
         return try {
             val analyzeUrl = AnalyzeUrl(url, source = source)
-            val req = analyzeUrl.browserRequest()
+            val [method, pageUrl, body, contentType] = analyzeUrl.browserRequest()
             RemoteBrowserManager.OpenRequest(
-                method = req.method, url = req.url, body = req.body, contentType = req.contentType,
+                method = method, url = pageUrl, body = body, contentType = contentType,
                 headers = analyzeUrl.headerMap.toMap(),
-                cookie = BrowserCookies.forPage(EngineContext.currentUserId, req.url, CookieStore.getCookie(req.url)),
+                cookie = BrowserCookies.forPage(EngineContext.currentUserId, pageUrl, CookieStore.getCookie(pageUrl)),
                 sourceUrl = source.getKey(),
             )
         } catch (e: Exception) {
@@ -374,7 +383,7 @@ class BrowserBridge : SourceVerificationHelp.Handler {
             // 打开失败都是浏览器这边的问题（连接、建标签页；网页本身加载失败会显示在画面里）
             if (entry.settled) throw BadRequestException(entry.error?.let { "远程浏览器出错：$it" } ?: "已取消")
             onQueue(remoteBrowser?.queuePosition(token) ?: 0)
-            kotlinx.coroutines.delay(1000)
+            delay(1.seconds)
         }
     }
 
@@ -419,7 +428,7 @@ class BrowserBridge : SourceVerificationHelp.Handler {
         val pageTitle = title.ifBlank { "书源网页" }
         /** 下载网页交给前端显示的事件（会建立网页请求的转发权限，选定后才调用） */
         fun pageEvent(): BrowserEvent {
-            val (pageUrl, pageHtml) = resolveSourceUrl(source, url, html) ?: pageContent(url, html)
+            val [pageUrl, pageHtml] = resolveSourceUrl(source, url, html) ?: pageContent(url, html)
             val online = pageHtml == null && pageUrl.startsWith("http", true)
             val needCookie = if (online) BrowserCookieHint.needsCookie(source) else null
             // 在线网址：在新标签页打开（下载后在本页显示意义不大，大多数网站也拿不到登录状态）；
@@ -428,7 +437,7 @@ class BrowserBridge : SourceVerificationHelp.Handler {
             return BrowserEvent("browser", token, source.getTag(), source.getKey(), pageTitle, pageUrl, pageHtml, needCookie = needCookie, proxy = proxy)
         }
         val event = when {
-            choose -> BrowserEvent("browser", token, source.getTag(), source.getKey(), pageTitle, remoteReq!!.url, choose = true)
+            choose -> BrowserEvent("browser", token, source.getTag(), source.getKey(), pageTitle, remoteReq.url, choose = true)
             remoteReq != null -> BrowserEvent("browser", token, source.getTag(), source.getKey(), pageTitle, remoteReq.url, remote = true)
             useBrowser -> pageEvent()
             else -> BrowserEvent("captcha", token, source.getTag(), source.getKey(), title.ifBlank { "请输入验证码" }, url)
@@ -451,22 +460,22 @@ class BrowserBridge : SourceVerificationHelp.Handler {
             // 远程浏览器：先弹出窗口（显示排队情况），轮到后再打开网页
             val entry = remoteEntry
             if (remoteReq != null && entry != null) remoteBrowser?.let { startRemote(it, token, remoteReq, entry, p, ctx) }
-            val result = waitFor(p, ctx) {
+            val [resultUrl, body, cancel] = waitFor(p, ctx) {
                 // 远程网页没人看了（刷新、关闭了页面）：自动取消，释放浏览器给排队的下一个
                 entry != null && abandoned(entry).also { if (it) logger.info("远程网页已无人查看，自动关闭") }
             }
             // 取消：返回空内容（App 中关闭浏览器也不会报错），书源读取不到结果时不会保存
-            if (result.cancel) return url to ""
-            return (result.url.ifBlank { url }) to result.body
+            if (cancel) return url to ""
+            return (resultUrl.ifBlank { url }) to body
         } finally {
             pending.remove(token)
             sessions.remove(token)
             remoteSessions.remove(token)?.let { e ->
                 // 关闭前（完成或取消都一样）把网页的 Cookie 存进远程浏览器自己的 Cookie，同 App 的内置浏览器
                 e.session?.let { s ->
-                    runCatching {
-                        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5_000) { s.cookies() } }
-                            .forEach { (u, c) -> BrowserCookies.save(userId, u, c) }
+                    ignoreErrors {
+                        kotlinx.coroutines.runBlocking { withTimeout(5.seconds) { s.cookies() } }
+                            .forEach { [u, c] -> BrowserCookies.save(userId, u, c) }
                     }
                     s.close()
                 }
@@ -507,7 +516,7 @@ class BrowserBridge : SourceVerificationHelp.Handler {
         val ctx = EngineContext.current ?: return false
         if (ctx.userId == 0L || !hasListener(ctx.userId)) return false
         // 普通网址由前端直接加载（网页能拿到自己的地址参数和存储）；其他情况交给前端显示源码
-        val (pageUrl, pageHtml) = if (url.startsWith("http", true) && html.isNullOrBlank()) url to null else pageContent(url, html)
+        val [pageUrl, pageHtml] = if (url.startsWith("http", true) && html.isNullOrBlank()) url to null else pageContent(url, html)
         val title = runCatching { GSON.fromJsonObject<Map<String, Any?>>(config).getOrNull()?.get("title") as? String }.getOrNull()
         val token = UUID.randomUUID().toString()
         val event = BrowserEvent(

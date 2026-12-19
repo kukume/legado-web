@@ -1,6 +1,7 @@
 package io.legado.web.webview
 
 import com.google.gson.JsonObject
+import io.legado.app.utils.ignoreErrors
 import org.slf4j.LoggerFactory
 import java.io.File
 
@@ -22,7 +23,7 @@ class BrowserContexts(private val file: File) {
     private val stale = LinkedHashSet<Pair<String, String>>()
 
     init {
-        runCatching {
+        ignoreErrors {
             if (file.isFile) {
                 file.readLines().mapNotNull { line ->
                     val i = line.lastIndexOf(' ')
@@ -50,7 +51,7 @@ class BrowserContexts(private val file: File) {
         if (leftovers.isEmpty()) return
         var closed = 0
         for ((_, id) in leftovers) {
-            runCatching {
+            ignoreErrors {
                 conn.send("Target.disposeBrowserContext", JsonObject().apply { addProperty("browserContextId", id) })
                 closed++
             }
@@ -59,7 +60,7 @@ class BrowserContexts(private val file: File) {
     }
 
     private fun save() {
-        runCatching {
+        ignoreErrors {
             file.parentFile?.mkdirs()
             file.writeText((stale + current).joinToString("") { "${it.first} ${it.second}\n" })
         }

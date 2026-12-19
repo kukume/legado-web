@@ -5,6 +5,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.TxtTocRule
 import io.legado.app.utils.HtmlFormatter
+import io.legado.app.utils.ignoreErrors
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.ForbiddenException
 import io.legado.web.auth.NotFoundException
@@ -479,7 +480,7 @@ class LocalBookService(
 
     /** 删除书籍时删除文件（含封面） */
     fun deleteFile(userId: Long, bookUrl: String) {
-        runCatching { deleteFile(fileOf(userId, bookUrl)) }
+        ignoreErrors { deleteFile(fileOf(userId, bookUrl)) }
     }
 
     private fun deleteFile(file: File) {

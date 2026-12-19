@@ -59,6 +59,7 @@ import io.ktor.server.sse.SSE
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.pingPeriod
 import io.ktor.server.websocket.timeout
+import io.legado.app.utils.ignoreErrors
 import kotlin.time.Duration.Companion.seconds
 import io.legado.web.service.ApiKeyService
 import io.legado.web.routes.sourceRoutes
@@ -81,6 +82,8 @@ import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 import java.io.File
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.hours
 
 data class ErrorResponse(val error: String)
 
@@ -219,7 +222,7 @@ fun Application.module() {
     }
     install(StatusPages) {
         exception<Throwable> { call, cause ->
-            val (status, msg) = when (cause) {
+            val [status, msg] = when (cause) {
                 is UnauthorizedException -> HttpStatusCode.Unauthorized to cause.message
                 is ForbiddenException -> HttpStatusCode.Forbidden to cause.message
                 is NotFoundException -> HttpStatusCode.NotFound to cause.message
@@ -309,13 +312,13 @@ fun Application.module() {
     // ---------- 定时任务 ----------
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     scope.launch {
-        delay(60_000)
+        delay(1.minutes)
         while (true) {
             runCatching { subscriptionService.refreshAll() }.onFailure { log.warn("订阅刷新失败", it) }
-            runCatching { shelfService.cleanupTemporary() }
-            runCatching { engineStore.cleanExpired() }
+            ignoreErrors { shelfService.cleanupTemporary() }
+            ignoreErrors { engineStore.cleanExpired() }
             runCatching { webDavService.autoBackupAll() }.onFailure { log.warn("自动 WebDAV 备份失败", it) }
-            delay(3600_000)
+            delay(1.hours)
         }
     }
     monitor.subscribe(io.ktor.server.application.ApplicationStopped) {

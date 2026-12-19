@@ -12,6 +12,7 @@ import kotlin.math.min
 /**
  * 正文保存令牌（阅读 App 用于防止并发写入旧内容，服务端只保留结构以兼容移植代码）
  */
+@ConsistentCopyVisibility
 data class ContentSaveToken internal constructor(
     val bookUrl: String,
     val chapterIndex: Int,

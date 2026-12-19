@@ -68,8 +68,7 @@ class BookHighlightService {
     )
 
     private fun requireBook(userId: Long, bookId: Long) {
-        Books.selectAll().where { (Books.id eq bookId) and (Books.userId eq userId) }.firstOrNull()
-            ?: throw NotFoundException("书籍不存在")
+        if (Books.selectAll().where { (Books.id eq bookId) and (Books.userId eq userId) }.empty()) throw NotFoundException("书籍不存在")
     }
 
     private fun check(text: String?, note: String?, style: String?) {

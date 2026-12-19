@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.legado.app.help.engine.WebViewProvider
+import io.legado.app.utils.ignoreErrors
 import okhttp3.OkHttpClient
 import io.legado.web.security.NetworkGuard
 import kotlinx.coroutines.CompletableDeferred
@@ -28,6 +29,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 通过 Chrome DevTools Protocol 驱动外部浏览器（“系统设置”中的浏览器调试地址），实现阅读的 webView 功能：
@@ -45,7 +49,7 @@ class CdpWebViewProvider(
 
     private companion object {
         /** 没有网页打开多久后断开与浏览器的连接 */
-        const val IDLE_MS = 5 * 60_000L
+        val IDLE = 5.minutes
     }
 
     private val logger = LoggerFactory.getLogger(CdpWebViewProvider::class.java)
@@ -61,7 +65,7 @@ class CdpWebViewProvider(
     @Volatile
     private var connectedTo: String? = null
 
-    private val active = java.util.concurrent.atomic.AtomicInteger(0)
+    private val active = AtomicInteger(0)
 
     @Volatile
     private var lastUsed = 0L
@@ -74,8 +78,8 @@ class CdpWebViewProvider(
             return it to addr
         }
         // 地址改了（后台设置）或连接断了：重新连接
-        connection?.let { runCatching { it.close() } }
-        val (wsUrl, host) = kotlinx.coroutines.withContext(Dispatchers.IO) { RemoteCdp.resolve(addr) }
+        connection?.let { ignoreErrors { it.close() } }
+        val [wsUrl, host] = kotlinx.coroutines.withContext(Dispatchers.IO) { RemoteCdp.resolve(addr) }
         val conn = CdpConnection(wsUrl, host)
         conn.awaitOpen()
         connection = conn
@@ -90,20 +94,20 @@ class CdpWebViewProvider(
     private fun scheduleIdleDisconnect() {
         lastUsed = System.currentTimeMillis()
         guardScope.launch {
-            delay(IDLE_MS)
+            delay(IDLE)
             startLock.withLock {
-                if (active.get() == 0 && System.currentTimeMillis() - lastUsed >= IDLE_MS && connection != null) {
-                    runCatching { connection?.close() }
+                if (active.get() == 0 && System.currentTimeMillis() - lastUsed >= IDLE.inWholeMilliseconds && connection != null) {
+                    ignoreErrors { connection?.close() }
                     connection = null
                     connectedTo = null
-                    logger.info("浏览器空闲超过 {} 分钟，已断开连接", IDLE_MS / 60_000)
+                    logger.info("浏览器空闲超过 {} 分钟，已断开连接", IDLE.inWholeMinutes)
                 }
             }
         }
     }
 
     override suspend fun load(request: WebViewProvider.Request): WebViewProvider.Result = pageLimit.withPermit {
-        val (conn, addr) = connection()
+        val [conn, addr] = connection()
         var contextId: String? = null
         var targetId: String? = null
         try {
@@ -119,11 +123,11 @@ class CdpWebViewProvider(
                 addProperty("targetId", targetId)
                 addProperty("flatten", true)
             }).get("sessionId").asString
-            withTimeout(60_000) { runPage(conn, sessionId, request) }
+            withTimeout(1.minutes) { runPage(conn, sessionId, request) }
         } finally {
-            targetId?.let { id -> runCatching { conn.send("Target.closeTarget", JsonObject().apply { addProperty("targetId", id) }) } }
+            targetId?.let { id -> ignoreErrors { conn.send("Target.closeTarget", JsonObject().apply { addProperty("targetId", id) }) } }
             contextId?.let { id ->
-                runCatching { conn.send("Target.disposeBrowserContext", JsonObject().apply { addProperty("browserContextId", id) }) }
+                ignoreErrors { conn.send("Target.disposeBrowserContext", JsonObject().apply { addProperty("browserContextId", id) }) }
                 contexts.remove(addr, id)
             }
             active.decrementAndGet()
@@ -145,7 +149,7 @@ class CdpWebViewProvider(
         headers.keys.removeIf { it.equals("User-Agent", true) || it.equals("Cookie", true) }
         if (headers.isNotEmpty()) {
             cmd("Network.setExtraHTTPHeaders", JsonObject().apply {
-                add("headers", JsonObject().apply { headers.forEach { (k, v) -> addProperty(k, v) } })
+                add("headers", JsonObject().apply { headers.forEach { [k, v] -> addProperty(k, v) } })
             })
         }
         val pageUrl = req.url?.substringBefore(",{") ?: "about:blank"
@@ -155,7 +159,7 @@ class CdpWebViewProvider(
             cookie.split(';').mapNotNull { c ->
                 val kv = c.split('=', limit = 2)
                 if (kv.size == 2 && kv[0].isNotBlank()) kv[0].trim() to kv[1].trim() else null
-            }.forEach { (k, v) ->
+            }.forEach { [k, v] ->
                 cookies.add(JsonObject().apply {
                     addProperty("name", k)
                     addProperty("value", v)
@@ -211,7 +215,7 @@ class CdpWebViewProvider(
                                 addProperty("value", "text/html; charset=utf-8")
                             })
                         })
-                        addProperty("body", Base64.getEncoder().encodeToString((html ?: "").toByteArray()))
+                        addProperty("body", Base64.getEncoder().encodeToString(html.toByteArray()))
                     }, session)
                 }
             }
@@ -237,23 +241,23 @@ class CdpWebViewProvider(
             cmd("Page.navigate", JsonObject().apply { addProperty("url", navUrl) })
 
             if (sourceRegex != null || overrideRegex != null) {
-                val url = withTimeoutOrNull(30_000) { captured.await() }
+                val url = withTimeoutOrNull(30.seconds) { captured.await() }
                     ?: throw io.legado.app.exception.NoStackTraceException("webView 未嗅探到匹配的地址")
                 return WebViewProvider.Result(url, url)
             }
-            withTimeoutOrNull(30_000) { loaded.await() }
+            withTimeoutOrNull(30.seconds) { loaded.await() }
             // 与 App 的 BackstageWebView 相同：页面加载完成后再等 1 秒（加上书源设置的延迟）才取值，
             // 让页面里的脚本有时间生成内容（很多页面的正文、列表是加载完成后由脚本填充的）
-            delay(1000 + req.delayTime.coerceAtLeast(0))
+            delay(1.seconds + req.delayTime.coerceAtLeast(0).milliseconds)
             val js = req.javaScript?.takeIf { it.isNotBlank() } ?: "document.documentElement.outerHTML"
             var result = ""
-            for (i in 0 until 30) {
+            for (_ in 0 until 30) {
                 val value = evaluate(conn, session, js)
                 if (!value.isNullOrEmpty() && value != "null" && value != "undefined") {
                     result = value
                     break
                 }
-                delay(1000)
+                delay(1.seconds)
             }
             val finalUrl = evaluate(conn, session, "location.href") ?: navUrl
             return WebViewProvider.Result(finalUrl, result)
@@ -274,7 +278,7 @@ class CdpWebViewProvider(
     }
 
     override fun close() {
-        runCatching { connection?.close() }
+        ignoreErrors { connection?.close() }
     }
 
     /**
@@ -317,7 +321,7 @@ class CdpWebViewProvider(
                     val method = msg.get("method")?.asString ?: return
                     val session = msg.get("sessionId")?.asString ?: ""
                     val params = msg.getAsJsonObject("params") ?: JsonObject()
-                    listeners[session]?.forEach { runCatching { it(method, params) } }
+                    listeners[session]?.forEach { ignoreErrors { it(method, params) } }
                 }
             }
 
@@ -333,7 +337,7 @@ class CdpWebViewProvider(
             }
         })
 
-        suspend fun awaitOpen() = withTimeout(10_000) { opened.await() }
+        suspend fun awaitOpen() = withTimeout(10.seconds) { opened.await() }
 
         fun sendAsync(method: String, params: JsonObject, sessionId: String? = null): CompletableDeferred<JsonObject> {
             val id = idGen.getAndIncrement()
@@ -353,7 +357,7 @@ class CdpWebViewProvider(
         }
 
         suspend fun send(method: String, params: JsonObject = JsonObject(), sessionId: String? = null): JsonObject =
-            withTimeout(30_000) { sendAsync(method, params, sessionId).await() }
+            withTimeout(30.seconds) { sendAsync(method, params, sessionId).await() }
 
         fun addListener(session: String, l: (String, JsonObject) -> Unit) {
             listeners.getOrPut(session) { CopyOnWriteArrayList() }.add(l)

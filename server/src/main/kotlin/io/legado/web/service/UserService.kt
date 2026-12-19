@@ -308,14 +308,14 @@ class UserService(private val settings: SettingService) {
 
     suspend fun updateInvite(id: Long, disabled: Boolean) {
         dbQuery {
-            InviteCodes.selectAll().where { InviteCodes.id eq id }.firstOrNull() ?: throw NotFoundException()
+            if (InviteCodes.selectAll().where { InviteCodes.id eq id }.empty()) throw NotFoundException()
             InviteCodes.update({ InviteCodes.id eq id }) { it[InviteCodes.disabled] = disabled }
         }
     }
 
     suspend fun deleteInvite(id: Long) {
         dbQuery {
-            InviteCodes.selectAll().where { InviteCodes.id eq id }.firstOrNull() ?: throw NotFoundException()
+            if (InviteCodes.selectAll().where { InviteCodes.id eq id }.empty()) throw NotFoundException()
             InviteCodes.deleteWhere { InviteCodes.id eq id }
         }
     }

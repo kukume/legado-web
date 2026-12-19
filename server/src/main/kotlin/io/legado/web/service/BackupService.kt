@@ -8,7 +8,6 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArray
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.UserPrincipal
-import io.legado.web.db.BookGroups
 import io.legado.web.db.BookHighlights
 import io.legado.web.db.Bookmarks
 import io.legado.web.db.Books

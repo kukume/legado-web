@@ -1,5 +1,6 @@
 package io.legado.web.service
 
+import io.legado.app.utils.ignoreErrors
 import io.legado.web.db.Settings
 import io.legado.web.db.dbBlocking
 import io.legado.web.db.dbQuery
@@ -163,7 +164,7 @@ class SettingService {
             }
         }
         allowed.forEach { (k, v) -> cache[k] = v }
-        listeners.forEach { runCatching { it(allowed.keys) } }
+        listeners.forEach { ignoreErrors { it(allowed.keys) } }
     }
 
     /** 设置保存后的回调（参数为修改的设置项），如浏览器地址改了立即重新连接 */

@@ -141,7 +141,7 @@ class SourceConfigService(private val sourceService: SourceService) {
         val src = sourceService.get(user, sourceId).source
         return runEngine(user.id, 60_000, ctx = loginContext(user)) {
             val loginUrl = src.loginUrl
-            val loginInfo = src.getLoginInfoMap() ?: emptyMap()
+            val loginInfo = src.getLoginInfoMap()
             val mode = when {
                 src.isLoginUiV2() -> "v2"
                 src.hasLogin() -> "v1"
@@ -257,7 +257,7 @@ class SourceConfigService(private val sourceService: SourceService) {
     suspend fun saveLoginInfo(user: UserPrincipal, sourceId: Long, info: Map<String, String>) {
         val src = sourceService.get(user, sourceId).source
         runEngine(user.id, 30_000) {
-            val merged = (src.getLoginInfoMap() ?: emptyMap()) + info
+            val merged = src.getLoginInfoMap() + info
             if (!src.putLoginInfo(GSON.toJson(merged))) throw BadRequestException("保存失败")
         }
     }
@@ -278,7 +278,7 @@ class SourceConfigService(private val sourceService: SourceService) {
         val r = runEngine(user.id, 120_000, ctx = ctx) {
             try {
                 val loginJs = src.getLoginJs() ?: ""
-                val stored = src.getLoginInfoMap() ?: emptyMap()
+                val stored = src.getLoginInfoMap()
                 val result = runScriptWithContext {
                     src.evalJS("$loginJs\n$action") {
                         put("java", SourceUiJs(src))
@@ -380,7 +380,7 @@ class SourceConfigService(private val sourceService: SourceService) {
     private suspend fun renderV2(src: BaseSource, state: String): LoginV2Render {
         val rows = runScriptWithContext { LoginUiV2.parseRender(src.evalLoginUiV2(state)) }
             ?: throw BadRequestException("登录界面(v2)渲染结果格式错误")
-        return LoginV2Render(state, rows, src.getLoginInfoMap() ?: emptyMap())
+        return LoginV2Render(state, rows, src.getLoginInfoMap())
     }
 
     /** v2：执行动作 */

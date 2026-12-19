@@ -14,25 +14,25 @@
   "dependencies": {
     "@cap.js/wasm": "0.0.8",
     "@vicons/ionicons5": "^0.13.0",
-    "cap-widget": "0.1.63",
-    "hls.js": "^1.7.4",
-    "marked": "^18.2.1",
+    "cap-widget": "0.1.69",
+    "hls.js": "^1.7.5",
+    "marked": "^18.4.2",
     "naive-ui": "^2.45.3",
     "pdfjs-dist": "^6.5.438",
-    "pinia": "^4.1.0",
+    "pinia": "^4.1.1",
     "sortablejs": "^1.15.7",
-    "vue": "^3.5.46",
-    "vue-router": "^5.5.1"
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.5"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/sortablejs": "^1.15.9",
-    "@vitejs/plugin-vue": "^6.0.11",
+    "@vitejs/plugin-vue": "^6.1.2",
     "opencc-js": "1.4.2",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "typescript": "^6.0.3",
-    "vite": "^8.3.8",
+    "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0",
-    "vue-tsc": "3.3.13"
+    "vue-tsc": "3.4.3"
   }
 }

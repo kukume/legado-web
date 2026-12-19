@@ -9,6 +9,7 @@ import io.legado.app.model.webBook.BookContent
 import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
+import io.legado.app.utils.ignoreErrors
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.NotFoundException
 import io.legado.web.auth.UserPrincipal
@@ -321,7 +322,7 @@ class ShelfService(
                 }
             }
             if (existing[Books.totalChapterNum] == 0) {
-                runCatching { refreshToc(user, id) }
+                ignoreErrors { refreshToc(user, id) }
             }
             return getBook(user, id)
         }
@@ -568,7 +569,7 @@ class ShelfService(
         bookRow(user, bookId)
         // 还没有目录（例如从 App 备份导入的书）：先从书源获取
         val hasChapters = dbQuery { Chapters.select(Chapters.index).where { Chapters.bookId eq bookId }.limit(1).any() }
-        if (!hasChapters) runCatching { refreshToc(user, bookId) }
+        if (!hasChapters) ignoreErrors { refreshToc(user, bookId) }
         return dbQuery {
             val cached = ChapterContents.select(ChapterContents.index)
                 .where { ChapterContents.bookId eq bookId }
@@ -846,7 +847,7 @@ class ShelfService(
         // 例如手机上读完关掉浏览器（进度没来得及存上），接着在其他端读，几分钟后再打开手机时补传的是旧进度，
         // 不能覆盖其他端刚存的。客户端时间不能晚于服务器当前时间（避免手机时间不准导致以后的进度都被忽略）
         val live = time == null
-        val t = if (live) now else time!!.coerceAtMost(now)
+        val t = if (live) now else time.coerceAtMost(now)
         val n = dbQuery {
             Books.update({
                 (Books.id eq bookId) and (Books.userId eq user.id) and

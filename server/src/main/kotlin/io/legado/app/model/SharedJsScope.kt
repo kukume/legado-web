@@ -12,6 +12,7 @@ import io.legado.app.help.http.okHttpClient
 import io.legado.app.utils.ACache
 import io.legado.app.utils.GSON
 import io.legado.app.utils.MD5Utils
+import io.legado.app.utils.ignoreErrors
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isJsonObject
 import kotlinx.coroutines.runBlocking
@@ -62,7 +63,7 @@ object SharedJsScope {
                 }
             } catch (error: Exception) {
                 val message = "加载CryptoJS失败: ${error.message}"
-                runCatching {
+                ignoreErrors {
                     Debug.log(message)
                     AppLog.putDebug(message, error)
                 }

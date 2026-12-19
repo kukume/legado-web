@@ -5,6 +5,7 @@ import io.legado.app.exception.ConcurrentException
 import io.legado.app.model.analyzeRule.AnalyzeUrl.ConcurrentRecord
 import kotlinx.coroutines.delay
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.milliseconds
 
 class ConcurrentRateLimiter(source: BaseSource?) {
 
@@ -105,7 +106,7 @@ class ConcurrentRateLimiter(source: BaseSource?) {
             try {
                 return fetchStart()
             } catch (e: ConcurrentException) {
-                delay(e.waitTime)
+                delay(e.waitTime.milliseconds)
             }
         }
     }

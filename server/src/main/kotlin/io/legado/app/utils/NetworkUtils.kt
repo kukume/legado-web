@@ -2,7 +2,6 @@ package io.legado.app.utils
 
 import cn.hutool.core.lang.Validator
 import io.legado.app.constant.AppLog
-import io.legado.app.help.config.AppConfig
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -121,7 +120,7 @@ object NetworkUtils {
         if (baseURL.isNullOrEmpty()) return relativePath.trim()
         var absoluteUrl: URL? = null
         try {
-            absoluteUrl = URL(baseURL.substringBefore(","))
+            absoluteUrl = parseUrl(baseURL.substringBefore(","))
         } catch (e: Exception) {
             e.printOnDebug()
         }
@@ -139,8 +138,8 @@ object NetworkUtils {
         if (relativePathTrim.startsWith("javascript")) return ""
         var relativeUrl = relativePathTrim
         try {
-            val parseUrl = URL(baseURL, relativePath)
-            relativeUrl = parseUrl.toString()
+            val absUrl = parseUrl(baseURL, relativePath)
+            relativeUrl = absUrl.toString()
             return relativeUrl
         } catch (e: Exception) {
             AppLog.put("网址拼接出错\n${e.localizedMessage}", e)
@@ -157,7 +156,7 @@ object NetworkUtils {
         if (!urlToParse.startsWith("http://", true) &&
             !urlToParse.startsWith("https://", true)
         ) return null
-        val parsed = kotlin.runCatching { URL(urlToParse) }.getOrNull() ?: return null
+        val parsed = kotlin.runCatching { parseUrl(urlToParse) }.getOrNull() ?: return null
         if (parsed.host.isEmpty()) return null
         return "${urlToParse.substringBefore("://")}://${parsed.authority}"
     }
@@ -172,7 +171,7 @@ object NetworkUtils {
     fun getSubDomain(url: String): String {
         val baseUrl = getBaseUrl(url) ?: return url
         return kotlin.runCatching {
-            val mURL = URL(baseUrl)
+            val mURL = parseUrl(baseUrl)
             val host: String = mURL.host
             //mURL.scheme https/http
             //判断是否为ip
@@ -185,7 +184,7 @@ object NetworkUtils {
     fun getSubDomainOrNull(url: String): String? {
         val baseUrl = getBaseUrl(url) ?: return null
         return kotlin.runCatching {
-            val mURL = URL(baseUrl)
+            val mURL = parseUrl(baseUrl)
             val host: String = mURL.host
             //mURL.scheme https/http
             //判断是否为ip
@@ -198,7 +197,7 @@ object NetworkUtils {
     fun getDomain(url: String): String {
         val baseUrl = getBaseUrl(url) ?: return url
         return kotlin.runCatching {
-            URL(baseUrl).host
+            parseUrl(baseUrl).host
         }.getOrDefault(baseUrl)
     }
 

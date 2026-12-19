@@ -1,7 +1,7 @@
 package io.legado.web.routes
 
 import io.ktor.server.response.respondFile
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import io.ktor.utils.io.readAvailable
 import io.ktor.server.request.contentLength
@@ -22,6 +22,7 @@ import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
+import io.legado.app.utils.ignoreErrors
 import io.legado.web.auth.AUTH_JWT
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.user
@@ -101,7 +102,7 @@ fun Route.shelfRoutes(
                         val limit = kotlinx.coroutines.sync.Semaphore(SHELF_REFRESH_CONCURRENCY)
                         kotlinx.coroutines.coroutineScope {
                             books.forEach { b ->
-                                launch { limit.acquire(); try { runCatching { shelfService.refreshToc(u, b.id) } } finally { limit.release() } }
+                                launch { limit.acquire(); try { ignoreErrors { shelfService.refreshToc(u, b.id) } } finally { limit.release() } }
                             }
                         }
                     } finally {
@@ -204,7 +205,7 @@ fun Route.shelfRoutes(
                 val id = call.longParam("id")
                 val bookUrl = shelfService.localBookUrl(u, id)
                 call.request.contentLength()?.let { if (it > 3 * 1024 * 1024) throw BadRequestException("封面图片过大") }
-                val bytes = call.receiveChannel().readRemaining(3L * 1024 * 1024 + 1).readByteArray()
+                val bytes = call.receiveChannel().readBuffer(3L * 1024 * 1024 + 1).readByteArray()
                 localBookService.saveCover(u.id, bookUrl, bytes)
                 call.respond(shelfService.setLocalCover(u, id))
             }

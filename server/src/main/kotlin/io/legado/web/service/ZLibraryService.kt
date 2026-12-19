@@ -1,6 +1,7 @@
 package io.legado.web.service
 
 import com.google.gson.Gson
+import io.legado.app.utils.ignoreErrors
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.ForbiddenException
 import io.legado.web.auth.UserPrincipal
@@ -166,7 +167,7 @@ class ZLibraryService(
     suspend fun logout(user: UserPrincipal): Unit = withContext(Dispatchers.IO) {
         // 先通知 Z-Library 注销，使其服务端会话失效（尽力而为，失败不影响本地退出）
         getSession(user.id)?.let { s ->
-            runCatching { newClientRaw().logout(s.userId, s.userKey) }
+            ignoreErrors { newClientRaw().logout(s.userId, s.userKey) }
         }
         deletePref(user.id, SESSION_KEY)
     }
@@ -195,7 +196,7 @@ class ZLibraryService(
     /** 带上已登录会话的客户端 */
     private fun newClient(session: StoredSession): ZLibraryClient {
         val client = newClientRaw()
-        runCatching { client.useSession(session.userId, session.userKey, session.email) }
+        ignoreErrors { client.useSession(session.userId, session.userKey, session.email) }
         return client
     }
 
@@ -283,7 +284,7 @@ class ZLibraryService(
         try {
             // useSession 读 /profile（校验会话，拿到已用/额度/会员），再读下载记录页补上重置倒计时
             client.useSession(session.userId, session.userKey, session.email)
-            runCatching { client.refreshQuota() }
+            ignoreErrors { client.refreshQuota() }
             client.account?.toDto()
         } catch (e: ZLibraryException) {
             deletePref(user.id, SESSION_KEY)

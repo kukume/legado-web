@@ -13,7 +13,7 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import io.legado.web.auth.AUTH_JWT
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.user
@@ -61,7 +61,7 @@ fun Route.backupRoutes(backupService: BackupService, webDavService: WebDavServic
         post("/api/backup/import") {
             val len = call.request.contentLength()
             if (len != null && len > MAX_BACKUP_SIZE) throw BadRequestException("备份文件过大（最大 100MB）")
-            val packet = call.receiveChannel().readRemaining(MAX_BACKUP_SIZE + 1)
+            val packet = call.receiveChannel().readBuffer(MAX_BACKUP_SIZE + 1)
             val bytes = packet.readByteArray()
             if (bytes.size > MAX_BACKUP_SIZE) throw BadRequestException("备份文件过大（最大 100MB）")
             if (bytes.isEmpty()) throw BadRequestException("没有收到文件")

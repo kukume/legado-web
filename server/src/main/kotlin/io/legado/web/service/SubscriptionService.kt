@@ -1,5 +1,6 @@
 package io.legado.web.service
 
+import io.legado.app.utils.ignoreErrors
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.ForbiddenException
 import io.legado.web.auth.NotFoundException
@@ -67,7 +68,7 @@ class SubscriptionService(private val sourceService: SourceService) {
                 it[createdAt] = System.currentTimeMillis()
             }.value
         }
-        runCatching { refresh(user, id) }
+        ignoreErrors { refresh(user, id) }
         return id
     }
 

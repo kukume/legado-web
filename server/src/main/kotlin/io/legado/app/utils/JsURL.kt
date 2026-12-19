@@ -1,6 +1,5 @@
 package io.legado.app.utils
 
-import java.net.URL
 import java.net.URLDecoder
 
 @Suppress("MemberVisibilityCanBePrivate")
@@ -13,10 +12,10 @@ class JsURL(url: String, baseUrl: String? = null) {
 
     init {
         val mUrl = if (!baseUrl.isNullOrEmpty()) {
-            val base = URL(baseUrl)
-            URL(base, url)
+            val base = parseUrl(baseUrl)
+            parseUrl(base, url)
         } else {
-            URL(url)
+            parseUrl(url)
         }
         host = mUrl.host
         origin = if (mUrl.port > 0) {

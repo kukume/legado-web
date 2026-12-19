@@ -11,7 +11,6 @@ import io.legado.app.help.engine.EngineContext
 import io.legado.app.help.http.CookieManager.getCookieNoSession
 import io.legado.app.help.http.CookieManager.mergeCookiesToMap
 import io.legado.app.utils.NetworkUtils
-import io.legado.app.utils.splitNotBlank
 
 object CookieStore {
 

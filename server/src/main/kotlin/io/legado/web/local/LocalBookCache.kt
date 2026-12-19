@@ -1,5 +1,6 @@
 package io.legado.web.local
 
+import io.legado.app.utils.ignoreErrors
 import java.io.File
 
 /**
@@ -21,7 +22,7 @@ object LocalBookCache {
     }
 
     private fun close(v: Any) {
-        runCatching { (v as? AutoCloseable)?.close() ?: (v as? io.legado.app.lib.mobi.MobiBook)?.close() }
+        ignoreErrors { (v as? AutoCloseable)?.close() ?: (v as? io.legado.app.lib.mobi.MobiBook)?.close() }
     }
 
     /** 取缓存的解析结果，没有或文件已变化时用 [open] 重新解析 */

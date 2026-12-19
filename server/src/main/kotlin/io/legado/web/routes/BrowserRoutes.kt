@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import io.legado.web.webview.RemoteSession
 import io.legado.app.utils.GSON
+import io.legado.app.utils.ignoreErrors
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -101,7 +102,7 @@ fun Route.browserRoutes(bridge: BrowserBridge) {
                 // 按前端显示区域的大小设置网页视口
                 val w = call.request.queryParameters["w"]?.toIntOrNull() ?: 0
                 val h = call.request.queryParameters["h"]?.toIntOrNull() ?: 0
-                if (w > 0 && h > 0) runCatching { session.input(RemoteSession.Input(type = "resize", width = w, height = h)) }
+                if (w > 0 && h > 0) ignoreErrors { session.input(RemoteSession.Input(type = "resize", width = w, height = h)) }
                 coroutineScope {
                     val infoJob = launch {
                         info("ready", "")

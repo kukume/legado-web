@@ -1,5 +1,6 @@
 package io.legado.app.model.analyzeRule
 
+import io.legado.app.utils.ignoreErrors
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
@@ -23,7 +24,7 @@ class AnalyzeByJSoup(doc: Any) {
         if (doc is JXNode) {
             return if (doc.isElement) doc.asElement() else parseSourceHtml(doc.toString())
         }
-        kotlin.runCatching {
+        ignoreErrors {
             if (doc.toString().startsWith("<?xml", true)) {
                 return Jsoup.parse(doc.toString(), Parser.xmlParser())
             }
@@ -74,7 +75,7 @@ class AnalyzeByJSoup(doc: Any) {
 
         if (sourceRule.elementsRule.isEmpty()) {
 
-            textS.add(element.data() ?: "")
+            textS.add(element.data())
 
         } else {
 

@@ -324,12 +324,8 @@ object StringUtils {
                 gzip.write(str.toByteArray())
                 AndroidBase64.encodeToString(out.toByteArray(), AndroidBase64.NO_WRAP)
             } finally {
-                gzip?.runCatching {
-                    close()
-                }
-                out.runCatching {
-                    close()
-                }
+                ignoreErrors { gzip?.close() }
+                ignoreErrors { out.close() }
             }
         }
     }
@@ -350,15 +346,9 @@ object StringUtils {
                 ginZip.copyTo(outputStream)
                 outputStream.toString()
             } finally {
-                ginZip?.runCatching {
-                    close()
-                }
-                inputStream?.runCatching {
-                    close()
-                }
-                outputStream.runCatching {
-                    close()
-                }
+                ignoreErrors { ginZip?.close() }
+                ignoreErrors { inputStream?.close() }
+                ignoreErrors { outputStream.close() }
             }
         }
     }

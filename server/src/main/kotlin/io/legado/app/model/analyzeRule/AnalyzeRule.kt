@@ -29,9 +29,11 @@ import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getOrPutLimit
+import io.legado.app.utils.ignoreErrors
 import io.legado.app.utils.isDataUrl
 import io.legado.app.utils.isJson
 import io.legado.app.utils.isMainThread
+import io.legado.app.utils.parseUrl
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.splitNotBlank
 import io.legado.app.utils.stackTraceStr
@@ -122,7 +124,7 @@ class AnalyzeRule(
             return redirectUrl
         }
         try {
-            redirectUrl = URL(url)
+            redirectUrl = parseUrl(url)
         } catch (e: Exception) {
             log("URL($url) error\n${e.localizedMessage}")
         }
@@ -543,7 +545,7 @@ class AnalyzeRule(
         val regex = compileRegexCache(replaceRegex)
         if (rule.replaceFirst) {
             /* ##match##replace### 获取第一个匹配到的结果并进行替换 */
-            if (regex != null) kotlin.runCatching {
+            if (regex != null) ignoreErrors {
                 val pattern = regex.toPattern()
                 val matcher = pattern.matcher(result)
                 return if (matcher.find()) {
@@ -555,7 +557,7 @@ class AnalyzeRule(
             return replacement
         } else {
             /* ##match##replace 替换*/
-            if (regex != null) kotlin.runCatching {
+            if (regex != null) ignoreErrors {
                 return result.replace(regex, replacement)
             }
             return result.replace(replaceRegex, replacement)
