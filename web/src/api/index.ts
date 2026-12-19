@@ -613,6 +613,8 @@ export interface ActionResult {
   uiData: Record<string, string | null>
   /** 脚本通过 copyText 要复制的文本 */
   clipboard?: string | null
+  /** 脚本通过 showPhoto 要查看的大图地址 */
+  photo?: string | null
 }
 
 export interface LoginV2ActionResult {

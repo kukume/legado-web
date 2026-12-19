@@ -69,6 +69,10 @@ object Engine {
     @Volatile
     var threadCount: Int = 8
 
+    /** 保存内置浏览器（远程浏览器）的 Cookie：用户 id、网址、Cookie；由 Web 层设置 */
+    @Volatile
+    var webCookieSaver: ((Long, String, String) -> Unit)? = null
+
     /** 可选的无头浏览器实现，用于 webView:true 的书源 */
     @Volatile
     var webViewProvider: WebViewProvider? = null

@@ -7,7 +7,7 @@ import SearchResultItem from '@/components/SearchResultItem.vue'
 import { shelfApi, sourceApi, toOpenRequest } from '@/api'
 import type { ExploreKind, SearchBook, SourceSummary } from '@/api/types'
 import { safeHref } from '@/utils/safeUrl'
-import { showSourceToast } from '@/utils/effects'
+import { showScriptPhoto, showSourceToast } from '@/utils/effects'
 import { t } from '@/i18n'
 
 defineOptions({ name: 'ExploreView' })
@@ -132,7 +132,8 @@ function itemStyle(k: ExploreKind) {
   return flexItemStyle(k.style, false)
 }
 
-function applyEffects(r: { messages?: string[]; openUrls?: string[] }) {
+function applyEffects(r: { messages?: string[]; openUrls?: string[]; photo?: string | null }) {
+  showScriptPhoto(r.photo, { sourceId: sourceId.value })
   r.messages?.forEach((m) => m && showSourceToast(message, m))
   if (r.openUrls?.length) {
     openLinks.value = r.openUrls

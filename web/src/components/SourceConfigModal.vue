@@ -105,7 +105,7 @@ function v1Data(): Record<string, string> {
 
 /** 处理 v1 脚本返回的界面副作用 */
 async function applyV1(r: any) {
-  await effects.apply(r)
+  await effects.apply(r, { sourceId: props.sourceId })
   if (r.uiData) {
     fillingForm = true
     setTimeout(() => (fillingForm = false))
@@ -196,7 +196,7 @@ async function dispatchV2(row: RowUi) {
   v2Errors.value = {}
   try {
     const r = await sourceApi.loginV2Action(props.sourceId, row.action, v2.value?.state ?? null, v2Form())
-    await effects.apply(r.effects)
+    await effects.apply(r.effects, { sourceId: props.sourceId })
     if (!r.ok) return message.error(r.message || t('执行失败'))
     v2Errors.value = r.errors || {}
     if (r.close) {
@@ -291,7 +291,7 @@ async function webLogin() {
   try {
     const before = cookieInfo.value?.cookie || ''
     const r = await sourceApi.webLogin(props.sourceId)
-    await effects.apply(r)
+    await effects.apply(r, { sourceId: props.sourceId })
     if (!r.ok && r.message) message.error(r.message)
     await loadCookie()
     // 告诉用户结果（有的书源不靠 Cookie 登录，如在请求头里带令牌）

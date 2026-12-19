@@ -11,6 +11,8 @@ import { onUnauthorized } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import AppShellHelper from '@/components/AppShellHelper.vue'
 import GlobalErrorReporter from '@/components/GlobalErrorReporter.vue'
+import ImageViewer from '@/components/ImageViewer.vue'
+import { scriptPhoto } from '@/utils/effects'
 import SourceBrowserBridge from '@/components/SourceBrowserBridge.vue'
 
 const ui = useUiStore()
@@ -59,6 +61,7 @@ const overrides = computed<GlobalThemeOverrides>(() => {
             <app-shell-helper />
             <global-error-reporter />
             <source-browser-bridge v-if="auth.loggedIn" />
+            <image-viewer v-model:show="scriptPhoto.show" :src="scriptPhoto.src" />
           </n-message-provider>
         </n-notification-provider>
       </n-dialog-provider>

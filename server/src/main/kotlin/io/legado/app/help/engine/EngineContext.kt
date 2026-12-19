@@ -37,6 +37,10 @@ class EngineContext(
     @Volatile
     var clipboard: String? = null
 
+    /** 脚本调用 showPhoto 要查看的大图地址 */
+    @Volatile
+    var photo: String? = null
+
     /** 正在等待用户在网页中操作的数量；大于 0 时暂停执行超时计时 */
     val waitingForUser = java.util.concurrent.atomic.AtomicInteger(0)
 

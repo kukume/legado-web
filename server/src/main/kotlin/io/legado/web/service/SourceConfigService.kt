@@ -77,6 +77,8 @@ data class ActionResult(
     val uiData: Map<String, String?> = emptyMap(),
     /** 脚本通过 copyText 要复制的文本 */
     val clipboard: String? = null,
+    /** 脚本通过 showPhoto 要查看的大图地址 */
+    val photo: String? = null,
 )
 
 /** 登录界面 v2 的渲染结果 */
@@ -125,6 +127,7 @@ class SourceConfigService(private val sourceService: SourceService) {
         events = ctx.events.distinct(),
         uiData = ctx.uiData.toMap(),
         clipboard = ctx.clipboard,
+        photo = ctx.photo,
     )
 
     private fun effectsOf(ctx: EngineContext) = ActionResult(true, null, null).withEffects(ctx)

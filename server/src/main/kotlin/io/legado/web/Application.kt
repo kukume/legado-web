@@ -100,6 +100,7 @@ fun Application.module() {
     DatabaseFactory.init(appSettings.db)
     val engineStore = DbEngineStore()
     Engine.store = engineStore
+    Engine.webCookieSaver = io.legado.web.service.BrowserCookies::save
     Engine.cacheDir = File(appSettings.dataDir, "cache").apply { mkdirs() }
     Engine.secret = appSettings.engineSecret
     // ---------- 服务 ----------

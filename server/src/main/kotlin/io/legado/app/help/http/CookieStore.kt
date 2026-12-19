@@ -35,6 +35,19 @@ object CookieStore {
     }
 
 
+    /**
+     * 把 Cookie 写进内置浏览器（网页版为远程浏览器自己的 Cookie），书源请求用的 Cookie 不变。
+     * 下次在远程浏览器中打开该网站时带上
+     */
+    fun setWebCookie(url: String, cookie: String) {
+        try {
+            NetworkUtils.getBaseUrl(url) ?: return
+            Engine.webCookieSaver?.invoke(uid, url, cookie)
+        } catch (e: Exception) {
+            AppLog.put("设置WebCookie失败\n$e", e)
+        }
+    }
+
     fun replaceCookie(url: String, cookie: String) {
         if (url.isNullOrEmpty() || cookie.isNullOrEmpty()) {
             return

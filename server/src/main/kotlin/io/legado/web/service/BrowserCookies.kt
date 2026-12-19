@@ -11,6 +11,8 @@ import io.legado.app.utils.NetworkUtils
  * 打开内置浏览器后网站直接是已登录，关闭时 WebView 的 Cookie 又写回书源（如大灰狼的“番茄登录”先清除 Cookie 再打开网页）。
  * 这里同样：远程网页关闭时（完成或取消）保存网页的 Cookie，下次打开同一网站时先带上它，再合并书源用的 Cookie。
  *
+ * 书源脚本也可以用 cookie.setWebCookie 直接写入。
+ *
  * 按网站（二级域名）保存在书源 Cookie 同一张表中，域名加 [PREFIX] 前缀区分，书源读不到
  */
 object BrowserCookies {

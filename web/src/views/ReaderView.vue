@@ -1022,7 +1022,7 @@ async function onImgClick(index: number, img: ContentImage) {
   clickingImg.value = true
   try {
     const r = await shelfApi.clickImage(bookId.value, index, img.src)
-    await effects.apply(r)
+    await effects.apply(r, { bookId: bookId.value, sourceId: book.value?.sourceId })
     // 脚本错误会附带大段源码上下文，只显示第一行
     if (!r.ok && r.message) message.error(String(r.message).split(/\n| Source context/)[0])
   } catch (e: any) {

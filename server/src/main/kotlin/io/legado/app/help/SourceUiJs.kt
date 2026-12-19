@@ -7,7 +7,7 @@ import io.legado.app.help.source.clearExploreKindsCache
 
 /**
  * 书源登录界面 / 发现页控件中按钮脚本的 `java` 对象，对应阅读 App 的 SourceLoginJsExtensions。
- * 界面相关的调用（刷新界面、更新表单、复制文本）记录到 [EngineContext]，由前端处理。
+ * 界面相关的调用（刷新界面、更新表单、复制文本、查看大图）记录到 [EngineContext]，由前端处理。
  */
 @Suppress("unused")
 class SourceUiJs(private val source: BaseSource) : JsExtensions {
@@ -37,6 +37,11 @@ class SourceUiJs(private val source: BaseSource) : JsExtensions {
     /** 复制文本：交给前端写入剪贴板 */
     fun copyText(text: String) {
         EngineContext.current?.clipboard = text
+    }
+
+    /** 查看大图：交给前端弹出图片 */
+    fun showPhoto(src: String) {
+        EngineContext.current?.photo = src.takeIf { it.isNotBlank() }
     }
 
     /** 朗读引擎缓存，网页版无此功能 */

@@ -132,6 +132,8 @@ object RhinoClassShutter : ClassShutter {
             "sun",
             // 服务端内部
             "io.legado.web",
+            // Engine.store 能读写所有用户的 Cookie、缓存，Engine.secret 是登录信息的加密密钥
+            "io.legado.app.help.engine",
             "org.jetbrains.exposed",
             "com.zaxxer",
             "org.sqlite",
