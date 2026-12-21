@@ -204,6 +204,13 @@ class SourceService(
         StoredSource(id, row[BookSources.ownerId], row[BookSources.isPublic], row.toSource())
     }
 
+    /** 查看书源内容（编辑、调试）：只有书源的主人和管理员可以，公共书源对其他用户只能使用，不能看内容 */
+    suspend fun getEditable(user: UserPrincipal, id: Long): StoredSource {
+        val s = get(user, id)
+        if (s.ownerId != user.id && !user.isAdmin) throw ForbiddenException("没有权限查看这个书源")
+        return s
+    }
+
     /**
      * 根据书源地址查找当前用户可用的书源（优先用户自己的）
      */
@@ -456,7 +463,8 @@ class SourceService(
             .map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
 
     suspend fun export(user: UserPrincipal, ids: List<Long>?): List<BookSource> {
-        val visible = list(user).map { it.id }.toSet()
+        // 只能导出可以查看内容的书源（自己的；管理员为全部）
+        val visible = list(user).filter { it.canEdit }.map { it.id }.toSet()
         val target = ids?.filter { it in visible } ?: visible.toList()
         if (target.isEmpty()) return emptyList()
         return dbQuery {

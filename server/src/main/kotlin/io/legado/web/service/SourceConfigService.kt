@@ -32,6 +32,7 @@ import io.legado.app.utils.InfoMap
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.isAbsUrl
 import io.legado.web.auth.BadRequestException
+import io.legado.web.auth.ForbiddenException
 import io.legado.web.auth.UserPrincipal
 import io.legado.app.help.SourceUiJs
 import io.legado.web.engine.runEngine
@@ -156,6 +157,7 @@ class SourceConfigService(private val sourceService: SourceService) {
                     .onFailure { renderError = it.message ?: it.javaClass.simpleName }
                     .getOrDefault(emptyList())
             } else emptyList()
+            ScriptUrls.rememberActions(user.id, sourceId, rows.map { it.action })
             LoginConfig(
                 sourceId = sourceId,
                 sourceName = src.getTag(),
@@ -268,6 +270,24 @@ class SourceConfigService(private val sourceService: SourceService) {
     /**
      * v1：执行 loginUi 中按钮的 action
      */
+    /**
+     * 前端传回的按钮脚本只能是书源里本来就有的（服务器交给过这个用户的，见 [ScriptUrls]），
+     * 否则没有“添加书源”权限的用户就能借公共书源执行自己写的 js。
+     * 记录没有时（比如服务器重启过）按书源重新生成一次按钮再核对。书源的主人和能添加书源的用户不检查
+     */
+    private suspend fun requireSourceAction(
+        user: UserPrincipal,
+        stored: StoredSource,
+        action: String,
+        known: suspend () -> List<String?>,
+    ) {
+        if (stored.ownerId == user.id || sourceService.canAddSource(user)) return
+        if (ScriptUrls.isActionRemembered(user.id, stored.id, action)) return
+        val list = runCatching { known() }.getOrDefault(emptyList())
+        ScriptUrls.rememberActions(user.id, stored.id, list)
+        if (action !in list) throw ForbiddenException("只能执行书源里已有的按钮操作")
+    }
+
     suspend fun runAction(
         user: UserPrincipal,
         sourceId: Long,
@@ -275,10 +295,15 @@ class SourceConfigService(private val sourceService: SourceService) {
         info: Map<String, String>,
         isLongClick: Boolean = false,
     ): ActionResult {
-        val src = sourceService.get(user, sourceId).source
+        val stored = sourceService.get(user, sourceId)
+        val src = stored.source
         if (action.isAbsUrl()) return ActionResult(true, null, action, openUrls = listOf(action))
         val ctx = loginContext(user)
         val r = runEngine(user.id, 120_000, ctx = ctx) {
+            requireSourceAction(user, stored, action) {
+                if (src.isLoginUiV2() || !src.hasLogin()) emptyList()
+                else loginRowsV1(src, src.getLoginInfoMap()).map { it.action }
+            }
             try {
                 val loginJs = src.getLoginJs() ?: ""
                 val stored = src.getLoginInfoMap()
@@ -448,6 +473,7 @@ class SourceConfigService(private val sourceService: SourceService) {
             // 与 App 一致：toggle/select 没有值时写入默认值
             if (infoMap.needSave) infoMap.saveNow()
             ScriptUrls.remember(user.id, views.map { it.url })
+            ScriptUrls.rememberActions(user.id, sourceId, views.map { it.action })
             ExploreKindsResult(views, infoMap.get().toMap())
         }
     }
@@ -486,9 +512,13 @@ class SourceConfigService(private val sourceService: SourceService) {
         value: String?,
         action: String?,
     ): ActionResult {
-        val src = sourceService.get(user, sourceId).source
+        val stored = sourceService.get(user, sourceId)
+        val src = stored.source
         val ctx = EngineContext(user.id)
         val r = runEngine(user.id, 120_000, ctx = ctx) {
+            if (!action.isNullOrBlank()) {
+                requireSourceAction(user, stored, action) { src.exploreKinds(src.exploreInfoMap()).map { it.action } }
+            }
             val infoMap = src.exploreInfoMap()
             if (value != null) infoMap[title] = value
             infoMap.saveNow()

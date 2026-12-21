@@ -1044,7 +1044,15 @@ class AnalyzeUrl(
         /**
          * 正在访问的个数
          */
-        var frequency: Int
+        var frequency: Int,
+        /**
+         * 已发出、还没结束的请求数（只在间隔模式下用来排队）
+         */
+        var running: Int = 0,
+        /**
+         * 正在排队的前台请求数（后台请求要等它们先走）
+         */
+        var foregroundWaiting: Int = 0,
     )
 
 }

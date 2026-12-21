@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NConfigProvider, NIcon, NInput, NModal, NSpace, NSpin, darkTheme, useDialog, useMessage, type GlobalThemeOverrides } from 'naive-ui'
 import { isLight } from '@/utils/color'
 import { ChevronBackOutline, ChevronForwardOutline } from '@vicons/ionicons5'
-import { searchApi, shelfApi, toOpenRequest } from '@/api'
+import { searchApi, shelfApi, toOpenRequest, type AiKind } from '@/api'
 import QuickReplaceModal from '@/components/QuickReplaceModal.vue'
 import DictModal from '@/components/DictModal.vue'
 import ReadAloudPanel from '@/components/ReadAloudPanel.vue'
@@ -29,6 +29,9 @@ import ReaderSettingsDrawer from '@/components/reader/ReaderSettingsDrawer.vue'
 import AutoReadBar from '@/components/reader/AutoReadBar.vue'
 import SelectionBar from '@/components/reader/SelectionBar.vue'
 import ThemeFollowBar from '@/components/reader/ThemeFollowBar.vue'
+import AiSummaryPanel from '@/components/reader/AiSummaryPanel.vue'
+import RecapBar from '@/components/reader/RecapBar.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useThemeFollow } from '@/composables/useThemeFollow'
 import AddBookmarkModal from '@/components/reader/AddBookmarkModal.vue'
 import type { BookmarkDraft, Segment } from '@/components/reader/types'
@@ -282,7 +285,7 @@ const {
   chapters, curIndex, curPos, menuVisible, loadSegment, prefetch, scheduleSave,
   active: () => mode.value === 'scroll',
   isCached: (i) => contentCache.has(i),
-  preload: (i) => fetchContent(i).catch(() => {}),
+  preload: (i) => fetchContent(i, false, true).catch(() => {}),
   onScrolled: () => selection.show && textSel.update(),
 })
 
@@ -517,6 +520,52 @@ async function onReplaceSaved() {
   resetContent()
   await goChapter(curIndex.value, curPos.value)
 }
+
+// ---------------- AI 章节梗概、前情提要 ----------------
+
+const auth = useAuthStore()
+/** 管理员开启了才有；要在线才能生成 */
+const aiEnabled = computed(() => !!auth.me?.aiEnabled && offline.online && !isComic.value)
+const ai = reactive({ show: false, kind: 'summary' as AiKind, index: 0 })
+
+function openAi(kind: AiKind) {
+  ai.kind = kind
+  ai.index = curIndex.value
+  ai.show = true
+  menuVisible.value = false
+  recapDays.value = 0
+}
+
+/** 隔了这么多天再打开同一本书时，询问要不要看前情提要 */
+const RECAP_AFTER_DAYS = 3
+/** 距上次阅读的天数，大于 0 时显示询问 */
+const recapDays = ref(0)
+/** 打开书时在第几章：读到别的章节后不再询问 */
+let recapChapter = -1
+let recapTimer: ReturnType<typeof setTimeout> | undefined
+const RECAP_ASKED_KEY = 'legado_recap_asked'
+
+function offerRecap(lastRead: number, index: number) {
+  const days = Math.floor((Date.now() - lastRead) / 86400_000)
+  if (!aiEnabled.value || !lastRead || index <= 0 || days < RECAP_AFTER_DAYS) return
+  // 只打开看看、没往下读时进度时间不变：同一次阅读之后只问一次
+  try {
+    const asked: Record<string, number> = JSON.parse(localStorage.getItem(RECAP_ASKED_KEY) || '{}') ?? {}
+    if (asked[bookId.value] === lastRead) return
+    asked[bookId.value] = lastRead
+    const recent = Object.entries(asked).sort((x, y) => y[1] - x[1]).slice(0, 200)
+    localStorage.setItem(RECAP_ASKED_KEY, JSON.stringify(Object.fromEntries(recent)))
+  } catch {
+    /* 不能使用本地存储时每次都问 */
+  }
+  recapChapter = index
+  recapDays.value = days
+  recapTimer = setTimeout(() => (recapDays.value = 0), 20_000)
+}
+onBeforeUnmount(() => clearTimeout(recapTimer))
+watch(curIndex, (i) => {
+  if (recapDays.value && i !== recapChapter) recapDays.value = 0
+})
 
 // ---------------- 手动标注（选中文字后“高亮”，与 App 的标注相同） ----------------
 
@@ -786,7 +835,7 @@ function revealRange(range: Range) {
 
 function onTap(e: MouseEvent) {
   // 可点击的图片（段评气泡等）自己处理点击；普通图片（如漫画）与点击文字一样翻页 / 呼出菜单
-  if ((e.target as HTMLElement).closest('a,button,img.clickable,.sel-bar,.hl-bar,.auto-bar')) return
+  if ((e.target as HTMLElement).closest('a,button,img.clickable,.sel-bar,.hl-bar,.auto-bar,.recap-bar')) return
   // 标注的操作菜单打开时，点击别处只关闭菜单
   if (markBar.show) {
     markBar.show = false
@@ -865,7 +914,7 @@ function onKey(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
   if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable) return
   // 弹窗打开时不翻页
-  if (showKeys.value || showDict.value || showReplace.value || bookmarkDraft.value || markStyle.value || markNote.show || ruleDraft.value) return
+  if (ai.show || showKeys.value || showDict.value || showReplace.value || bookmarkDraft.value || markStyle.value || markNote.show || ruleDraft.value) return
   if (markBar.show && e.key === "Escape") {
     markBar.show = false
     return
@@ -981,6 +1030,8 @@ onMounted(async () => {
     loadingInit.value = false
     await nextTick()
     await goChapter(index, pos)
+    // 从书签、目录等指定章节打开的不询问
+    if (qIndex === null && index === b.durChapterIndex) offerRecap(b.durChapterTime, index)
   } catch (e: any) {
     loadingInit.value = false
     message.error(e.message)
@@ -1053,7 +1104,7 @@ const autoRead = useAutoRead({
     return !!s && !!last && last.index >= chapters.value.length - 1 && !last.loading && s.scrollTop + s.clientHeight >= s.scrollHeight - 2
   },
   blocked: () =>
-    autoPaused.value || menuVisible.value || showToc.value || showSettings.value || showChange.value || showKeys.value ||
+    autoPaused.value || ai.show || menuVisible.value || showToc.value || showSettings.value || showChange.value || showKeys.value ||
     !!bookmarkDraft.value || showReplace.value || showDict.value || selection.show || markBar.show || !!markStyle.value || markNote.show || tts.active || loadingInit.value || pageLoading.value ||
     document.visibilityState !== "visible",
   onEnd: () => message.info(t('已经读到最后了，自动阅读已停止')),
@@ -1259,6 +1310,7 @@ function onChanged(nb: Book) {
         :page-count="pageCount"
         :reloading="reloading"
         :is-comic="isComic"
+        :ai-enabled="aiEnabled"
         :is-fullscreen="isFullscreen"
         :is-night="readerDark"
         :theme-bg="theme.bg"
@@ -1272,6 +1324,7 @@ function onChanged(nb: Book) {
         @toc="showToc = true"
         @settings="showSettings = true"
         @read-aloud="tts.active ? (menuVisible = false) : ttsStart()"
+        @ai="openAi"
         @fullscreen="toggleFullscreen"
         @night="toggleNight"
       />
@@ -1367,6 +1420,17 @@ function onChanged(nb: Book) {
         :theme="theme"
       />
     </n-config-provider>
+    <n-config-provider abstract :theme="readerUiTheme" :theme-overrides="readerUiOverrides">
+      <ai-summary-panel
+        v-model:show="ai.show"
+        :book-id="bookId"
+        :kind="ai.kind"
+        :chapter-index="ai.index"
+        :chapter-title="chapters[ai.index]?.title ?? ''"
+        :theme="theme"
+      />
+    </n-config-provider>
+    <recap-bar v-if="recapDays && !menuVisible && themeFollow.prompt.value === null" :days="recapDays" @open="openAi('recap')" @close="recapDays = 0" />
     <key-bindings-modal v-model:show="showKeys" v-model:value="cfg.keys" />
 
     <auto-read-bar

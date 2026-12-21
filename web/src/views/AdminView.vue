@@ -4,7 +4,7 @@ import {
   NAlert, NButton, NDataTable, NIcon, NInput, NInputGroup, NInputNumber, NModal, NRadio, NRadioButton, NRadioGroup,
   NSpace, NSwitch, NTabs, NTabPane, useDialog, useMessage, type DataTableColumns,
 } from 'naive-ui'
-import { BookOutline, CloudDownloadOutline, GlobeOutline, HomeOutline, LockClosedOutline, LogoGithub, PeopleOutline, ShieldCheckmarkOutline, SpeedometerOutline } from '@vicons/ionicons5'
+import { BookOutline, CloudDownloadOutline, GlobeOutline, HomeOutline, LockClosedOutline, LogoGithub, PeopleOutline, ShieldCheckmarkOutline, SparklesOutline, SpeedometerOutline } from '@vicons/ionicons5'
 import InviteManager from '@/components/InviteManager.vue'
 import HelpTip from '@/components/HelpTip.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -44,6 +44,7 @@ async function loadUsers() {
 /** 接口返回的密钥占位符，原样提交表示不修改 */
 const SECRET_MASK = '********'
 const secretSet = ref(false)
+const aiKeySet = ref(false)
 
 /** 加载 / 保存后的设置，用来判断是否有未保存的修改 */
 const savedSettings = ref('{}')
@@ -53,6 +54,7 @@ function applySettings(s: Record<string, string>) {
   settings.value = s
   savedSettings.value = JSON.stringify(s)
   secretSet.value = s.capSecret === SECRET_MASK
+  aiKeySet.value = s.aiApiKey === SECRET_MASK
   // 已保存的代理视为已测试通过
   proxyTestedValue.value = (s.zlibProxy ?? '').trim()
 }
@@ -279,6 +281,19 @@ async function testBrowser() {
     message.error(e.message)
   } finally {
     testingBrowser.value = false
+  }
+}
+
+const testingAi = ref(false)
+async function testAi() {
+  testingAi.value = true
+  try {
+    const r = await adminApi.testAi(settings.value.aiBaseUrl || '', settings.value.aiApiKey || '', settings.value.aiModel || '')
+    message.success(t('连接成功：{0}', [r.reply]))
+  } catch (e: any) {
+    message.error(e.message)
+  } finally {
+    testingAi.value = false
   }
 }
 
@@ -588,6 +603,54 @@ async function saveSettings() {
                     <n-button :loading="testingProxy" @click="testProxy">{{ t('测试') }}</n-button>
                   </n-input-group>
                   <p v-if="proxyNeedsTest" class="muted small test-hint">{{ t('代理已修改，需测试通过后才能保存') }}</p>
+                </div>
+              </template>
+            </div>
+          </section>
+
+          <section class="set-group">
+            <h3 class="set-group-title"><n-icon :component="SparklesOutline" />AI</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <div class="set-label">{{ t('开启章节梗概和前情提要') }}</div>
+                  <div class="set-desc">{{ t('用户点击生成时，相关章节的正文会发送给下面填写的 AI 服务') }}</div>
+                </div>
+                <div class="set-control">
+                  <n-switch :value="settings.aiEnabled === 'true'" @update:value="(v: boolean) => (settings.aiEnabled = String(v))" />
+                </div>
+              </div>
+              <template v-if="settings.aiEnabled === 'true'">
+                <div class="set-row sub stack">
+                  <div class="set-label">{{ t('接口地址') }}<help-tip>{{ t('OpenAI 兼容接口，通常以 /v1 结尾') }}</help-tip></div>
+                  <n-input v-model:value="settings.aiBaseUrl" class="mono" placeholder="https://api.openai.com/v1" />
+                </div>
+                <div class="set-row sub stack">
+                  <div class="set-label">{{ t('密钥') }}</div>
+                  <n-input
+                    v-model:value="settings.aiApiKey"
+                    type="password"
+                    show-password-on="click"
+                    :placeholder="t('本机部署的模型可以留空')"
+                    :input-props="{ autocomplete: 'new-password' }"
+                    @focus="settings.aiApiKey === SECRET_MASK && (settings.aiApiKey = '')"
+                    @blur="!settings.aiApiKey && aiKeySet && (settings.aiApiKey = SECRET_MASK)"
+                  />
+                </div>
+                <div class="set-row sub stack">
+                  <div class="set-label">{{ t('模型') }}</div>
+                  <n-input-group>
+                    <n-input v-model:value="settings.aiModel" class="mono" :placeholder="t('服务商提供的模型名称')" />
+                    <n-button :loading="testingAi" @click="testAi">{{ t('测试') }}</n-button>
+                  </n-input-group>
+                </div>
+                <div class="set-row sub">
+                  <div class="set-text">
+                    <div class="set-label">{{ t('每人每天的次数') }}<help-tip>{{ t('0 表示不限制；管理员不受限制，已经生成过的内容不计次数') }}</help-tip></div>
+                  </div>
+                  <div class="set-control">
+                    <n-input-number :value="Number(settings.aiDailyLimit ?? 30)" :min="0" size="small" class="num" @update:value="(v: number | null) => (settings.aiDailyLimit = String(v ?? 30))" />
+                  </div>
                 </div>
               </template>
             </div>

@@ -45,6 +45,28 @@ object ScriptUrls {
         return synchronized(set) { url in set }
     }
 
+    private val actions = ConcurrentHashMap<Long, MutableSet<String>>()
+
+    /**
+     * 书源登录界面、发现页按钮的脚本（action）：前端点击时会传回服务器执行。
+     * 和网址一样，只执行服务器交给过这个用户的（按书源区分）
+     */
+    fun rememberActions(userId: Long, sourceId: Long, list: Iterable<String?>) {
+        val items = list.filterNot { it.isNullOrBlank() }.map { "$sourceId\u0000$it" }
+        if (items.isEmpty()) return
+        val set = actions.computeIfAbsent(userId) {
+            java.util.Collections.newSetFromMap(object : LinkedHashMap<String, Boolean>() {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > MAX_PER_USER
+            })
+        }
+        synchronized(set) { items.forEach { set.add(it) } }
+    }
+
+    fun isActionRemembered(userId: Long, sourceId: Long, action: String): Boolean {
+        val set = actions[userId] ?: return false
+        return synchronized(set) { "$sourceId\u0000$action" in set }
+    }
+
     private val imgSrc = Regex("""<img[^>]*?\ssrc\s*=\s*(["'])(.*?)\1""", RegexOption.IGNORE_CASE)
 
     /** 正文里的图片地址（前端会拿它请求图片代理） */

@@ -183,7 +183,7 @@ const mobileCols = computed(() =>
     enabled: (s) => s.enabled,
     onToggle: toggle,
     actions: (s) => [
-      { key: 'edit', label: s.canEdit ? t('编辑 / 调试') : t('查看 / 调试'), onSelect: () => router.push({ name: 'source-edit', params: { id: s.id } }) },
+      ...(s.canEdit ? [{ key: 'edit', label: t('编辑 / 调试'), onSelect: () => router.push({ name: 'source-edit', params: { id: s.id } }) }] : []),
       { key: 'config', label: t('登录 / 变量'), onSelect: () => openConfig(s) },
       ...(s.canEdit ? [{ key: 'delete', label: t('删除'), danger: true, onSelect: () => remove([s.id]) }] : []),
     ],
@@ -234,11 +234,13 @@ const columns = computed<DataTableColumns<SourceSummary>>(() => isMobile.value ?
     width: 132,
     render: (s) =>
       h(NSpace, { size: 4, wrap: false }, () => [
-        h(NTooltip, null, {
-          trigger: () => h(NButton, { size: 'tiny', quaternary: true, onClick: () => router.push({ name: 'source-edit', params: { id: s.id } }) },
-            { icon: () => h(NIcon, null, () => h(CreateOutline)) }),
-          default: () => (s.canEdit ? t('编辑 / 调试') : t('查看 / 调试')),
-        }),
+        s.canEdit
+          ? h(NTooltip, null, {
+            trigger: () => h(NButton, { size: 'tiny', quaternary: true, onClick: () => router.push({ name: 'source-edit', params: { id: s.id } }) },
+              { icon: () => h(NIcon, null, () => h(CreateOutline)) }),
+            default: () => t('编辑 / 调试'),
+          })
+          : null,
         h(NTooltip, null, {
           trigger: () => h(NButton, { size: 'tiny', quaternary: true, onClick: () => openConfig(s) },
             { icon: () => h(NIcon, null, () => h(KeyOutline)) }),

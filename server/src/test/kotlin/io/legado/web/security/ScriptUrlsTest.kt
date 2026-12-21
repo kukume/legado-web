@@ -44,4 +44,14 @@ class ScriptUrlsTest {
         // 前端拿到的是浏览器解码后的地址
         assertTrue(ScriptUrls.isRemembered(900003, """http://x/i,{"click":"java.log('')"}"""))
     }
+
+    @Test
+    fun remembersActionsPerUserAndSource() {
+        ScriptUrls.rememberActions(900004, 7, listOf("java.log('a')", null, ""))
+        assertTrue(ScriptUrls.isActionRemembered(900004, 7, "java.log('a')"))
+        // 其他书源、其他用户、改过的脚本都不行
+        assertFalse(ScriptUrls.isActionRemembered(900004, 8, "java.log('a')"))
+        assertFalse(ScriptUrls.isActionRemembered(900005, 7, "java.log('a')"))
+        assertFalse(ScriptUrls.isActionRemembered(900004, 7, "java.log('b')"))
+    }
 }

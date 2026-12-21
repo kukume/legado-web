@@ -1,24 +1,18 @@
 package io.legado.web.service
 
-import io.legado.app.help.engine.Engine
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.UserPrincipal
 import io.legado.web.db.UserPrefs
 import io.legado.web.db.dbQuery
+import io.legado.web.security.SecretBox
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.upsert
 import org.slf4j.LoggerFactory
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.time.LocalDate
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * WebDAV 备份，与阅读 App 相同的目录和文件名：
@@ -245,23 +239,10 @@ class WebDavService(
 
     // ---------------- 密码加密 ----------------
 
-    private val aesKey by lazy {
-        SecretKeySpec(MessageDigest.getInstance("SHA-256").digest((Engine.secret + ":webdav").toByteArray()), "AES")
-    }
+    private val box = SecretBox("webdav")
 
-    private fun encrypt(plain: String): String {
-        val iv = ByteArray(12).also(SecureRandom()::nextBytes)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, aesKey, GCMParameterSpec(128, iv))
-        return Base64.getEncoder().encodeToString(iv + cipher.doFinal(plain.toByteArray()))
-    }
+    private fun encrypt(plain: String): String = box.encrypt(plain)
 
-    private fun decrypt(enc: String): String = try {
-        val raw = Base64.getDecoder().decode(enc)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, aesKey, GCMParameterSpec(128, raw, 0, 12))
-        String(cipher.doFinal(raw, 12, raw.size - 12))
-    } catch (e: Exception) {
-        throw BadRequestException("WebDAV 密码无法解密（服务器密钥可能已变更），请重新填写密码")
-    }
+    private fun decrypt(enc: String): String = box.decrypt(enc)
+        ?: throw BadRequestException("WebDAV 密码无法解密（服务器密钥可能已变更），请重新填写密码")
 }

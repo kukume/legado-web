@@ -42,6 +42,7 @@ import io.legado.web.routes.mediaRoutes
 import io.legado.web.routes.bookmarkRoutes
 import io.legado.web.routes.readingStatsRoutes
 import io.legado.web.routes.ruleRoutes
+import io.legado.web.routes.aiRoutes
 import io.legado.web.routes.authRoutes
 import io.legado.web.routes.shelfRoutes
 import io.legado.web.routes.openApiRoutes
@@ -146,6 +147,7 @@ fun Application.module() {
         shelfService.localBooks = it
     }
     val backupService = BackupService(sourceService, shelfService, replaceService, dictRuleService, txtTocRuleService, io.legado.web.service.HighlightRuleService())
+    val aiService = io.legado.web.service.AiService(shelfService, settingService)
     val reviewService = io.legado.web.service.ReviewService(shelfService)
     // 音频书源播放、在线朗读引擎
     val audioService = io.legado.web.service.AudioService(shelfService)
@@ -274,10 +276,11 @@ fun Application.module() {
     configureSecurity(jwtService, userService)
 
     routing {
-        authRoutes(userService, jwtService, settingService, captchaService, updateService, localBookService)
+        authRoutes(userService, jwtService, settingService, captchaService, updateService, localBookService, aiService)
         longCallRoutes()
         sourceRoutes(sourceService, configService, searchService, subscriptionService, io.legado.web.service.SourceCheckService(sourceService, settingService))
         shelfRoutes(shelfService, searchService, replaceService, proxyService, configService, reviewService, localBookService)
+        aiRoutes(aiService)
         openApiRoutes(apiKeyService, shelfService, readingStatsService)
         backupRoutes(backupService, webDavService)
         webDavBookRoutes(webDavService, localBookService, shelfService)

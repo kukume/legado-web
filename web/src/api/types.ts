@@ -21,6 +21,8 @@ export interface Me {
   canAddSource: boolean
   /** 是否开启了 Z-Library 搜索下载功能 */
   zlibEnabled: boolean
+  /** 是否开启了 AI 章节梗概、前情提要 */
+  aiEnabled: boolean
 }
 
 /** 上传 zip 压缩包时的结果：解压后导入的书和跳过的文件 */

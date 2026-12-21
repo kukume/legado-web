@@ -42,6 +42,8 @@ data class MeResponse(
     val canAddSource: Boolean,
     /** 是否开启了 Z-Library 搜索下载功能（侧栏据此显示入口） */
     val zlibEnabled: Boolean,
+    /** 是否开启了 AI 章节梗概、前情提要 */
+    val aiEnabled: Boolean,
 )
 data class CreateInviteRequest(val count: Int = 1, val maxUses: Int = 1, val expireDays: Int? = null, val note: String? = null)
 data class UpdateInviteRequest(val disabled: Boolean = false)
@@ -66,6 +68,7 @@ fun Route.authRoutes(
     captcha: CaptchaService,
     updates: io.legado.web.service.UpdateService,
     localBooks: io.legado.web.service.LocalBookService,
+    ai: io.legado.web.service.AiService,
 ) {
     val loginGuard = LoginGuard(settings)
     route("/api/auth") {
@@ -113,6 +116,7 @@ fun Route.authRoutes(
                         canAddSource = u.role == "admin" || u.canAddSource ||
                             settings.getBool(SettingService.ALLOW_USER_SOURCES),
                         zlibEnabled = settings.getBool(SettingService.ZLIB_ENABLED),
+                        aiEnabled = ai.enabled,
                     )
                 )
             }

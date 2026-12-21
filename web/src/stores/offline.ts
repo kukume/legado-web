@@ -121,7 +121,7 @@ export const useOfflineStore = defineStore('offline', () => {
       while (next < todo.length && !task.cancelled) {
         const index = todo[next++]
         try {
-          const c = await shelfApi.content(bookId, index)
+          const c = await shelfApi.content(bookId, index, false, true)
           // 不完整的章节（书源分页获取失败）不保存，算作失败，之后重新下载时会再获取
           if (c.incomplete) {
             task.failed++

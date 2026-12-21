@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { NButton, NIcon, NSlider } from 'naive-ui'
+import { computed } from 'vue'
+import { NButton, NDropdown, NIcon, NSlider } from 'naive-ui'
 import {
   ArrowBackOutline, ListOutline, SettingsOutline, RefreshOutline, SwapHorizontalOutline, InformationCircleOutline,
-  ContractOutline, ExpandOutline, HeadsetOutline,
+  ContractOutline, ExpandOutline, HeadsetOutline, SparklesOutline,
 } from '@vicons/ionicons5'
+import type { AiKind } from '@/api'
 import type { Book, Chapter } from '@/api/types'
 import { t } from '@/i18n'
 
 /** 阅读页点击屏幕中间呼出的顶部、底部菜单（颜色用阅读主题的 --r-panel / --r-text） */
-defineProps<{
+const props = defineProps<{
   visible: boolean
   book: Book | null
   chapters: Chapter[]
@@ -23,6 +25,8 @@ defineProps<{
   pageCount: number
   reloading: boolean
   isComic: boolean
+  /** 显示“梗概”按钮（管理员开启了 AI、在线、文字书籍） */
+  aiEnabled: boolean
   isFullscreen: boolean
   isNight: boolean
   /** 主题色块（夜间 / 日间按钮） */
@@ -41,9 +45,15 @@ defineEmits<{
   toc: []
   settings: []
   readAloud: []
+  ai: [kind: AiKind]
   fullscreen: []
   night: []
 }>()
+
+const aiOptions = computed(() => [
+  { label: t('章节梗概'), key: 'summary' },
+  { label: t('前情提要'), key: 'recap', disabled: props.curIndex <= 0 },
+])
 </script>
 
 <template>
@@ -99,6 +109,9 @@ defineEmits<{
         <button @click="$emit('toc')"><n-icon :component="ListOutline" size="22" /><span>{{ t('目录') }}</span></button>
         <button @click="$emit('settings')"><n-icon :component="SettingsOutline" size="22" /><span>{{ t('设置') }}</span></button>
         <button v-if="!isComic" @click="$emit('readAloud')"><n-icon :component="HeadsetOutline" size="22" /><span>{{ t('朗读') }}</span></button>
+        <n-dropdown v-if="aiEnabled && !isComic" trigger="click" placement="top" :options="aiOptions" @select="(k: AiKind) => $emit('ai', k)">
+          <button><n-icon :component="SparklesOutline" size="22" /><span>{{ t('梗概') }}</span></button>
+        </n-dropdown>
         <button @click="$emit('fullscreen')">
           <n-icon :component="isFullscreen ? ContractOutline : ExpandOutline" size="22" /><span>{{ isFullscreen ? t('退出全屏') : t('全屏') }}</span>
         </button>

@@ -14,6 +14,7 @@ import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.NotFoundException
 import io.legado.web.auth.UserPrincipal
 import io.legado.web.config.AppSettings
+import io.legado.web.db.AiSummaries
 import io.legado.web.db.BookGroups
 import io.legado.web.db.Bookmarks
 import io.legado.web.db.Books
@@ -734,6 +735,13 @@ class ShelfService(
         return chapterContext(user, bookId, index)
     }
 
+    /** 第 [index] 章之前最近的 [count] 章的序号（不含分卷标题），从前到后 */
+    suspend fun chaptersBefore(bookId: Long, index: Int, count: Int): List<Int> = dbQuery {
+        Chapters.select(Chapters.index)
+            .where { (Chapters.bookId eq bookId) and (Chapters.index less index) and (Chapters.isVolume eq false) }
+            .orderBy(Chapters.index, SortOrder.DESC).limit(count).map { it[Chapters.index] }.reversed()
+    }
+
     /** 书源、书籍、章节（在引擎中执行与章节相关的书源规则时使用，如段评） */
     suspend fun chapterContext(user: UserPrincipal, bookId: Long, index: Int): Triple<BookSource, Book, BookChapter> {
         val book = bookRow(user, bookId).toEngineBook()
@@ -936,6 +944,7 @@ class ShelfService(
             Chapters.deleteWhere { Chapters.bookId eq bookId }
             ChapterContents.deleteWhere { ChapterContents.bookId eq bookId }
             Bookmarks.deleteWhere { Bookmarks.bookId eq bookId }
+            AiSummaries.deleteWhere { AiSummaries.bookId eq bookId }
             io.legado.web.db.BookHighlights.deleteWhere { io.legado.web.db.BookHighlights.bookId eq bookId }
         }
     }
@@ -988,6 +997,7 @@ class ShelfService(
                 Books.deleteWhere { Books.id inList tempIds }
                 Chapters.deleteWhere { Chapters.bookId inList tempIds }
                 ChapterContents.deleteWhere { ChapterContents.bookId inList tempIds }
+                AiSummaries.deleteWhere { AiSummaries.bookId inList tempIds }
             }
             Books.update({ Books.id eq bookId }) {
                 writeBook(it, newBook)
@@ -996,6 +1006,7 @@ class ShelfService(
                 it[durChapterPos] = 0
             }
             ChapterContents.deleteWhere { ChapterContents.bookId eq bookId }
+            AiSummaries.deleteWhere { AiSummaries.bookId eq bookId }
             saveChapters(bookId, chapters)
         }
         return getBook(user, bookId)
@@ -1012,6 +1023,7 @@ class ShelfService(
                 Books.deleteWhere { Books.id eq id }
                 Chapters.deleteWhere { Chapters.bookId eq id }
                 ChapterContents.deleteWhere { ChapterContents.bookId eq id }
+                AiSummaries.deleteWhere { AiSummaries.bookId eq id }
             }
         }
     }

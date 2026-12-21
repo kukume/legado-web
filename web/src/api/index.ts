@@ -55,6 +55,8 @@ export const adminApi = {
   testBrowser: (cdp: string) => http.post<{ browser: string; userAgent: string }>('/api/admin/browser/test', { cdp }),
   /** 测试 Z-Library 代理连通性（空表示直连）；失败时抛出带原因的错误 */
   testZlibProxy: (proxy: string) => http.post('/api/zlib/test-proxy', { proxy }),
+  /** 测试 AI 接口，返回模型的回答；密钥为占位符时用已保存的 */
+  testAi: (baseUrl: string, apiKey: string, model: string) => http.post<{ reply: string }>('/api/admin/ai/test', { baseUrl, apiKey, model }),
   /** 当前版本（构建时间）与最近一次检查更新的结果 */
   /** auto 为 true 时（管理员打开网页）服务端按需检查一次 */
   update: (auto = false) => http.get<UpdateStatus>(`/api/admin/update${auto ? '?auto=true' : ''}`),
@@ -166,6 +168,22 @@ export const sourceApi = {
   ) => streamNdjson('POST', '/api/sources/debug', body, onLog, signal),
 }
 
+/** summary：本章梗概；recap：这一章之前几章的前情提要 */
+export type AiKind = 'summary' | 'recap'
+
+export type AiEvent =
+  | { type: 'ping' }
+  | { type: 'progress'; stage: 'read' | 'analyze' | 'write'; done: number; total: number }
+  | { type: 'delta'; text: string }
+  | { type: 'done'; content: string; cached: boolean; complete: boolean; createdAt: number; from?: string | null; to?: string | null }
+  | { type: 'error'; message: string }
+
+export const aiApi = {
+  /** 边生成边回调；已经生成过的直接返回 done，refresh 为 true 时重新生成 */
+  generate: (bookId: number, kind: AiKind, index: number, refresh: boolean, onEvent: (e: AiEvent) => void, signal?: AbortSignal) =>
+    streamNdjson('POST', `/api/shelf/${bookId}/ai/${kind}/${index}${refresh ? '?refresh=true' : ''}`, undefined, onEvent, signal),
+}
+
 export const subscriptionApi = {
   list: () => http.get<Subscription[]>('/api/subscriptions'),
   create: (data: { name: string; url: string; isPublic: boolean; autoUpdate: boolean }) =>
@@ -247,8 +265,9 @@ export const shelfApi = {
   /** 本地 TXT 按指定目录规则重新分章；tocUrl 为空字符串时自动选择 */
   setTxtToc: (id: number, tocUrl: string) => http.post<Book>(`/api/shelf/${id}/txt-toc`, { tocUrl }),
   chapters: (id: number) => http.get<Chapter[]>(`/api/shelf/${id}/chapters`),
-  content: (id: number, index: number, refresh = false) =>
-    http.get<ChapterContent>(`/api/shelf/${id}/content/${index}${refresh ? '?refresh=true' : ''}`),
+  /** background：预加载、离线下载，书源设置了并发率时排在阅读中的请求（当前章节、段评等）后面 */
+  content: (id: number, index: number, refresh = false, background = false) =>
+    http.get<ChapterContent>(`/api/shelf/${id}/content/${index}${refresh ? '?refresh=true' : background ? '?background=true' : ''}`),
   /** time：记录进度的时间，传入时服务器只接受比已有进度新的 */
   progress: (id: number, index: number, pos: number, title?: string, time?: number) =>
     http.put<{ ok: boolean; message: string | null }>(`/api/shelf/${id}/progress`, { index, pos, title, time }),

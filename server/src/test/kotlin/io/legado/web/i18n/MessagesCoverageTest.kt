@@ -19,7 +19,7 @@ class MessagesCoverageTest {
 
     private val sinks = Regex(
         """\b(?:BadRequestException|ForbiddenException|NotFoundException|TooManyRequestsException|UnauthorizedException|""" +
-            """LocalBookException|ZLibraryException|NoStackTraceException|TocEmptyException|ContentEmptyException|Skipped|TooLarge)\(""" +
+            """LocalBookException|ZLibraryException|NoStackTraceException|TocEmptyException|ContentEmptyException|AiException|Skipped|TooLarge)\(""" +
             """|Messages\.translate\(call,|\.error = """,
     )
     private val cjk = Regex("[一-鿿]")

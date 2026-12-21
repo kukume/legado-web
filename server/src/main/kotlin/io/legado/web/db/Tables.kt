@@ -207,7 +207,7 @@ val allTables = arrayOf(
     Users, InviteCodes, InviteUsages, Settings, BookSources, UserSourcePrefs,
     SourceSubscriptions, EngineCaches, Cookies, BookGroups, Books, Chapters,
     ChapterContents, ReplaceRules, UserPrefs, ApiKeys, TtsEngines, Bookmarks, ReadingStats,
-    DictRules, TxtTocRules, UserFonts, BookHighlights,
+    DictRules, TxtTocRules, UserFonts, BookHighlights, AiSummaries, AiUsage,
 )
 
 /**
@@ -260,6 +260,30 @@ object BookHighlights : LongIdTable("book_highlights") {
     val note = text("note").default("")
     /** 创建时间（毫秒），对应 App 的 time（主键） */
     val createdAt = long("created_at")
+}
+
+/** AI 生成的章节梗概（kind 为 chapter）和前情提要（recap，序号为提要之后要读的那一章） */
+object AiSummaries : Table("ai_summaries") {
+    val bookId = long("book_id")
+    val kind = varchar("kind", 16)
+    val index = integer("chapter_index")
+    /** 生成时的界面语言 */
+    val lang = varchar("lang", 8)
+    /** 所总结的正文的 SHA-256，正文变了就重新生成 */
+    val contentHash = varchar("content_hash", 64)
+    val model = varchar("model", 255)
+    val content = text("content")
+    val createdAt = long("created_at")
+    override val primaryKey = PrimaryKey(bookId, kind, index, lang)
+}
+
+/** 每个用户当天使用 AI 的次数（只保留当天的） */
+object AiUsage : Table("ai_usage") {
+    val userId = long("user_id")
+    /** 服务器本地日期 yyyy-MM-dd */
+    val day = varchar("day", 10)
+    val count = integer("used_count").default(0)
+    override val primaryKey = PrimaryKey(userId, day)
 }
 
 /** 字典规则（与 App 的 dictRules 相同，每个用户一份，名称唯一） */

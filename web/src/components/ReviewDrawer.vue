@@ -3,7 +3,7 @@
  * 书源原生段评（ruleReview）的评论列表：点击段落后的评论数打开。
  * 配色跟随阅读主题（由阅读页传入），电脑上居中限宽。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { NButton, NDrawer, NDrawerContent, NIcon, NSkeleton } from 'naive-ui'
 import { ChatbubbleEllipsesOutline, ChevronDown, CloseOutline, ThumbsUpOutline } from '@vicons/ionicons5'
 import { reviewApi, type ReviewItem } from '@/api'
@@ -37,6 +37,7 @@ const expanded = ref(new Set<string>())
 const moreReplies = ref(new Map<string, { items: ReviewItem[]; page: number; done: boolean; loading: boolean }>())
 
 const isChapter = computed(() => props.para === -1)
+const listEl = ref<HTMLElement | null>(null)
 
 const vars = computed(() => ({
   '--rv-bg': props.theme?.panel ?? 'var(--n-color)',
@@ -69,6 +70,16 @@ async function load(next = false) {
   } finally {
     loading.value = false
   }
+  // 一页太少、列表还滚动不了时，滚动事件不会触发：接着加载，直到能滚动或没有更多
+  if (!error.value && hasMore.value && props.show) {
+    await nextTick()
+    if (nearBottom()) load(true)
+  }
+}
+
+function nearBottom() {
+  const el = listEl.value
+  return !!el && el.scrollHeight - el.scrollTop - el.clientHeight < 240
 }
 
 watch(
@@ -81,9 +92,8 @@ watch(
   { immediate: true },
 )
 
-function onScroll(e: Event) {
-  const el = e.target as HTMLElement
-  if (hasMore.value && !loading.value && !error.value && el.scrollHeight - el.scrollTop - el.clientHeight < 240) load(true)
+function onScroll() {
+  if (hasMore.value && !loading.value && !error.value && nearBottom()) load(true)
 }
 
 function key(item: ReviewItem, i: number) {
@@ -181,7 +191,7 @@ function close() {
         </header>
         <blockquote v-if="excerpt" class="quote">{{ excerpt }}</blockquote>
 
-        <div class="list" @scroll.passive="onScroll">
+        <div ref="listEl" class="list" @scroll.passive="onScroll">
           <article v-for="(item, i) in items" :key="key(item, i)" class="item">
             <img
               v-if="item.avatar && !brokenAvatars.has(item.avatar)"
@@ -204,10 +214,10 @@ function close() {
                 <span class="time">{{ item.time }}</span>
                 <span class="spacer" />
                 <span v-if="item.replyCount" class="act"><n-icon :component="ChatbubbleEllipsesOutline" />{{ fmtCount(item.replyCount) }}</span>
-                <span class="act"><n-icon :component="ThumbsUpOutline" />{{ fmtCount(item.likeCount) || t('赞') }}</span>
+                <span v-if="item.likeCount" class="act"><n-icon :component="ThumbsUpOutline" />{{ fmtCount(item.likeCount) }}</span>
               </div>
 
-              <div v-if="allReplies(item, i).length" class="replies">
+              <div v-if="allReplies(item, i).length || canLoadMoreReplies(item, i)" class="replies">
                 <div v-for="(r, j) in visibleReplies(item, i)" :key="r.id || j" class="reply">
                   <span class="r-name">{{ r.name || t('匿名读者') }}</span>
                   <template v-if="r.replyToName">
@@ -247,6 +257,7 @@ function close() {
           </div>
           <div v-else-if="!items.length" class="end">{{ t('还没有评论') }}</div>
           <div v-else-if="!hasMore" class="end">{{ t('— 已经到底了 —') }}</div>
+          <div v-else class="end"><n-button size="tiny" round @click="load(true)">{{ t('加载更多') }}</n-button></div>
         </div>
       </div>
     </n-drawer-content>

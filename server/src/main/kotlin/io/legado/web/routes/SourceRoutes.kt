@@ -75,7 +75,7 @@ fun Route.sourceRoutes(
             }
             get("/{id}") {
                 val u = call.user
-                val s = sourceService.get(u, call.longParam("id"))
+                val s = sourceService.getEditable(u, call.longParam("id"))
                 call.respond(SourceDetail(s.id, s.isPublic, s.ownerId == u.id || u.isAdmin, s.source))
             }
             post("/import") {
@@ -207,7 +207,7 @@ fun Route.sourceRoutes(
                         throw BadRequestException("书源 JSON 格式错误: ${it.message}")
                     }
                 }
-                req.sourceId != null -> sourceService.get(u, req.sourceId).source
+                req.sourceId != null -> sourceService.getEditable(u, req.sourceId).source
                 else -> throw BadRequestException("缺少书源")
             }
             if (req.key.isBlank()) throw BadRequestException("调试关键字不能为空")

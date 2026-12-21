@@ -66,9 +66,18 @@ class SettingService {
         const val ZLIB_HOST = "zlibHost"
         /** Z-Library 使用的代理（全局，由管理员配置，可留空直连）：http/socks5://[用户名:密码@]host:port */
         const val ZLIB_PROXY = "zlibProxy"
+        /** 是否开启 AI 章节梗概、前情提要 */
+        const val AI_ENABLED = "aiEnabled"
+        /** OpenAI 兼容接口的地址，如 https://api.openai.com/v1 */
+        const val AI_BASE_URL = "aiBaseUrl"
+        /** 接口密钥：加密保存，接口返回时打码 */
+        const val AI_API_KEY = "aiApiKey"
+        const val AI_MODEL = "aiModel"
+        /** 普通用户每天可以生成的次数，0 表示不限制 */
+        const val AI_DAILY_LIMIT = "aiDailyLimit"
         /** 读取设置时密钥的占位符；保存时收到它表示“不修改” */
         const val SECRET_MASK = "********"
-        private val secretKeys = setOf(CAP_SECRET)
+        private val secretKeys = setOf(CAP_SECRET, AI_API_KEY)
 
         val defaults = mapOf(
             REGISTRATION_MODE to "invite",
@@ -95,6 +104,11 @@ class SettingService {
             ZLIB_ENABLED to "false",
             ZLIB_HOST to "https://z-library.biz",
             ZLIB_PROXY to "",
+            AI_ENABLED to "false",
+            AI_BASE_URL to "",
+            AI_API_KEY to "",
+            AI_MODEL to "",
+            AI_DAILY_LIMIT to "30",
         )
     }
 
@@ -124,6 +138,7 @@ class SettingService {
 
     suspend fun update(values: Map<String, String>) {
         val allowed = values.filter { (k, v) -> k in defaults && !(k in secretKeys && v == SECRET_MASK) }
+            .mapValues { (k, v) -> if (k == AI_API_KEY && v.isNotBlank()) AiService.encryptKey(v.trim()) else v }
         allowed[CAP_ENDPOINT]?.trim()?.takeIf { it.isNotEmpty() }?.let {
             if (!it.startsWith("http://") && !it.startsWith("https://")) {
                 throw io.legado.web.auth.BadRequestException("Cap 实例地址需要以 http:// 或 https:// 开头")
@@ -133,6 +148,10 @@ class SettingService {
             if (!Regex("^(https?|wss?)://", RegexOption.IGNORE_CASE).containsMatchIn(it)) {
                 throw io.legado.web.auth.BadRequestException("浏览器调试地址需要以 http:// 或 ws:// 开头")
             }
+        }
+        allowed[AI_BASE_URL]?.trim()?.takeIf { it.isNotEmpty() }?.let { AiClient.checkBaseUrl(it) }
+        allowed[AI_DAILY_LIMIT]?.let {
+            if ((it.trim().toIntOrNull() ?: -1) < 0) throw io.legado.web.auth.BadRequestException("每天次数需要是不小于 0 的整数")
         }
         for (k in listOf(LOGIN_MAX_FAILS, LOGIN_IP_MAX_FAILS, LOGIN_LOCK_SECONDS)) {
             val v = allowed[k] ?: continue

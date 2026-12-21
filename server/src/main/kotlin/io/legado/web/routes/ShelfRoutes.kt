@@ -50,7 +50,8 @@ data class GroupRequest(val name: String = "", val order: Int = 0)
 data class CacheRequest(val start: Int = 0, val count: Int = 50)
 data class IdsRequest(val ids: List<Long> = emptyList())
 
-private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+/** 更新书架、离线缓存：标记为后台请求，书源有并发率时给阅读时的请求让路 */
+private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + io.legado.app.help.BackgroundRequest)
 
 /** 正在后台更新整个书架的用户 */
 private val refreshingUsers: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -147,7 +148,12 @@ fun Route.shelfRoutes(
             }
             get("/{id}/content/{index}") {
                 val refresh = call.request.queryParameters["refresh"] == "true"
-                call.respondLong { shelfService.content(call.user, call.longParam("id"), call.intParam("index"), refresh) }
+                // background=true：预加载、离线下载，书源有并发率时排在读者正在等的请求后面
+                val background = call.request.queryParameters["background"] == "true"
+                call.respondLong {
+                    val load = suspend { shelfService.content(call.user, call.longParam("id"), call.intParam("index"), refresh) }
+                    if (background) kotlinx.coroutines.withContext(io.legado.app.help.BackgroundRequest) { load() } else load()
+                }
             }
             // ---------- 本地书籍（EPUB / TXT） ----------
             get("/local/info") { call.respond(localBookService.info(call.user)) }
