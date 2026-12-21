@@ -680,6 +680,8 @@
   "当前浏览器不支持全屏": "This browser doesn't support fullscreen",
   "已经是最后一章了": "This is the last chapter",
   "已经是第一章了": "This is the first chapter",
+  "松手进入下一章": "Release for next chapter",
+  "松手返回上一章": "Release for previous chapter",
   "当前浏览器不支持语音朗读，请在“我的 → 朗读引擎”中导入在线朗读引擎": "This browser doesn't support speech. Import an online engine in Me → Read-aloud engines.",
   "章节加载失败": "Couldn't load the chapter",
   "已经读完最后一章": "Finished the last chapter",

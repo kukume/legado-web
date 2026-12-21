@@ -42,6 +42,7 @@ import { useScriptEffects } from '@/utils/effects'
 import { eventToKey, findAction } from '@/utils/keys'
 import { useScrollMode } from '@/composables/useScrollMode'
 import { usePagedMode } from '@/composables/usePagedMode'
+import { usePageSwipe } from '@/composables/usePageSwipe'
 import { useTextSelection } from '@/composables/useTextSelection'
 import { useWakeLock } from '@/composables/useWakeLock'
 import { loadCustomFont } from '@/utils/customFont'
@@ -287,9 +288,12 @@ const {
 })
 
 // 左右翻页、上下翻页
+const readerEl = ref<HTMLElement | null>(null)
 const {
   pager, columns, pageClip, pageSeg, page, pageCount, pageLoading, pageMetrics, pageStarts,
   clipStyle, columnStyle, openPage, measurePages, remeasure, onResize, updatePagePos, nextPage, prevPage,
+  setDragOffset, settleSlide, turnPageInstant, pageTransformFor, clipHeightFor,
+  snapshotFull, createChapterHint, createCurlSession, registerPageAnim, finishPageAnims,
 } = usePagedMode({
   chapters, curIndex, curPos, isVertical, isDouble, pageAnim, loadSegment, prefetch, scheduleSave,
   active: () => isPaged.value,
@@ -798,7 +802,7 @@ function onTap(e: MouseEvent) {
     return
   }
   if (textSel.hasSelectedText()) return
-  if (Date.now() - lastSwipe < 400) return // 滑动翻页后浏览器可能还会触发一次点击
+  if (pageSwipe.wasRecentlySwiped()) return // 滑动翻页后浏览器可能还会触发一次点击
   if ((cfg.value.highlightTrigger ?? 'click') === 'click' && openMarkAt(e)) return
   const w = window.innerWidth
   const hgt = window.innerHeight
@@ -829,7 +833,7 @@ function onTap(e: MouseEvent) {
   else prevPage()
 }
 
-// 分页模式：滚轮、滑动翻页
+// 分页模式：滚轮、跟手滑动翻页
 let lastWheel = 0
 function onWheel(e: WheelEvent) {
   if (!isPaged.value || Math.abs(e.deltaY) < 10 || Date.now() - lastWheel < 350) return
@@ -837,29 +841,33 @@ function onWheel(e: WheelEvent) {
   e.deltaY > 0 ? nextPage() : prevPage()
 }
 
-let touchStart: { x: number; y: number } | null = null
-let lastSwipe = 0
-function onTouchStart(e: TouchEvent) {
-  const p = e.touches[0]
-  touchStart = p ? { x: p.clientX, y: p.clientY } : null
-}
-function onTouchEnd(e: TouchEvent) {
-  const p = e.changedTouches[0]
-  if (!touchStart || !p || !isPaged.value) return
-  // 长按拖动选择文字时不翻页
-  if (textSel.hasSelectedText()) {
-    touchStart = null
-    return
-  }
-  const dx = p.clientX - touchStart.x
-  const dy = p.clientY - touchStart.y
-  touchStart = null
-  const [main, cross] = isVertical.value ? [dy, dx] : [dx, dy]
-  if (Math.abs(main) < 50 || Math.abs(main) < Math.abs(cross)) return
-  lastSwipe = Date.now()
-  if (menuVisible.value) menuVisible.value = false
-  main < 0 ? nextPage() : prevPage()
-}
+const pageSwipe = usePageSwipe({
+  readerEl,
+  pager,
+  isPaged,
+  isVertical,
+  pageAnim,
+  pageLoading,
+  chapters,
+  curIndex,
+  page,
+  pageCount,
+  pageMetrics,
+  menuVisible,
+  hasBlockingState: () => textSel.hasSelectedText() || selection.show || markBar.show,
+  hasSelectedText: () => textSel.hasSelectedText(),
+  setDragOffset,
+  settleSlide,
+  turnPageInstant,
+  openPage,
+  pageTransformFor,
+  clipHeightFor,
+  snapshotFull,
+  createChapterHint,
+  createCurlSession,
+  registerPageAnim,
+  finishPageAnims,
+})
 
 function onKey(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
@@ -1171,13 +1179,12 @@ function onChanged(nb: Book) {
 <template>
   <!-- 翻页模式下正文框之外的空白区域（宽屏时左右两侧）：点击、滚轮、滑动与正文框内相同 -->
   <div
+    ref="readerEl"
     class="reader"
     :style="cssVars"
     :class="[`mode-${mode}`, { comic: isComic }]"
     @click.self="isPaged && onTap($event)"
     @wheel.self.passive="onWheel"
-    @touchstart.self.passive="onTouchStart"
-    @touchend.self.passive="onTouchEnd"
   >
     <n-config-provider abstract :theme="readerUiTheme" :theme-overrides="readerUiOverrides">
       <div v-if="loadingInit" class="center"><n-spin /></div>
@@ -1213,13 +1220,11 @@ function onChanged(nb: Book) {
         v-if="isPaged && !loadingInit"
         ref="pager"
         class="pager"
-        :class="{ vertical: isVertical, double: isDouble }"
+        :class="{ vertical: isVertical, double: isDouble, selecting: selection.show }"
         @click="onTap"
         @dblclick="onMarkDblClick"
         @contextmenu="onMarkContextMenu"
         @wheel.passive="onWheel"
-        @touchstart.passive="onTouchStart"
-        @touchend.passive="onTouchEnd"
       >
         <div v-if="pageLoading" class="center"><n-spin /></div>
         <div v-show="!pageLoading" ref="pageClip" class="page-clip" :style="clipStyle">
@@ -1457,6 +1462,14 @@ function onChanged(nb: Book) {
   transition: background 0.2s, color 0.2s;
 }
 
+.reader.mode-page {
+  touch-action: pan-y;
+}
+
+.reader.mode-vpage {
+  touch-action: pan-x;
+}
+
 .center {
   display: flex;
   align-items: center;
@@ -1544,6 +1557,16 @@ function onChanged(nb: Book) {
   background: var(--r-bg);
   box-shadow: 0 0 24px rgba(0, 0, 0, 0.08);
   transition: background 0.2s;
+  /* 左右翻页时交由 JS 处理水平跟手滑动，防止移动端浏览器手势吞掉 touchmove */
+  touch-action: pan-y;
+}
+
+.pager.vertical {
+  touch-action: pan-x;
+}
+
+.pager.selecting {
+  touch-action: auto;
 }
 
 /* 双页：两页正文 + 中间的间距（与左右内边距之和相同）+ 左右内边距 */
@@ -1623,6 +1646,40 @@ function onChanged(nb: Book) {
   top: 0;
   transform-origin: 0 0;
   background-color: var(--r-bg);
+}
+
+/* 跨章跟手滑动时的相邻章节提示页 */
+.page-chapter-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 28px;
+  text-align: center;
+  pointer-events: none;
+  color: var(--r-text);
+}
+
+.page-chapter-hint.transparent {
+  z-index: 2;
+  background: transparent;
+}
+
+.page-chapter-hint .hint-label {
+  font-size: 13px;
+  opacity: 0.55;
+  letter-spacing: 0.06em;
+}
+
+.page-chapter-hint .hint-title {
+  font-size: 16px;
+  font-weight: 500;
+  opacity: 0.78;
+  max-width: 82%;
+  line-height: 1.5;
 }
 
 /* 上下翻页：单列排版，按页整体上移 */
