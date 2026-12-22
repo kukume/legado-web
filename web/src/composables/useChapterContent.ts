@@ -68,7 +68,8 @@ export function useChapterContent(bookId: Ref<number>, chapters: Ref<Chapter[]>)
     }
     try {
       const c = await shelfApi.content(bookId.value, index, refresh, background)
-      if (gen === generation) offline.saveContent(bookId.value, index, c.title, c.content)
+      // 不完整的正文不能覆盖之前下载好的完整正文
+      if (gen === generation && !c.incomplete) offline.saveContent(bookId.value, index, c.title, c.content)
       return c
     } catch (e) {
       offline.markError(e)

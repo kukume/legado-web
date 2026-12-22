@@ -160,7 +160,7 @@ async function toggleShelf() {
   if (!book.value) return
   const nb = await shelfApi.update(book.value.id, { inShelf: !book.value.inShelf })
   book.value = { ...book.value, ...nb }
-  message.success(nb.inShelf ? t('已加入书架') : t('已移出书架'))
+  message.success(nb.inShelf ? t('已加入书架') : t('已移出书架，7 天内没有再读或重新加入会自动删除'))
 }
 
 async function refresh(info = false) {

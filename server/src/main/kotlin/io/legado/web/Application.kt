@@ -183,6 +183,7 @@ fun Application.module() {
     settingService.onChange { keys -> if (SettingService.BROWSER_CDP in keys) applyBrowser() }
     browserBridge.remoteEnabled = { settingService.getBool(SettingService.REMOTE_BROWSER_ENABLED) }
     configService.remoteBrowser = { browserBridge.remoteAvailable() }
+    val userDataService = io.legado.web.service.UserDataService(appSettings.dataDir, engineStore, replaceService)
     val proxyService = ProxyService(sourceService, shelfService)
     val apiKeyService = ApiKeyService(userService)
     val zlibraryService = io.legado.web.service.ZLibraryService(settingService, localBookService)
@@ -276,7 +277,7 @@ fun Application.module() {
     configureSecurity(jwtService, userService)
 
     routing {
-        authRoutes(userService, jwtService, settingService, captchaService, updateService, localBookService, aiService)
+        authRoutes(userService, jwtService, settingService, captchaService, updateService, localBookService, aiService, userDataService)
         longCallRoutes()
         sourceRoutes(sourceService, configService, searchService, subscriptionService, io.legado.web.service.SourceCheckService(sourceService, settingService))
         shelfRoutes(shelfService, searchService, replaceService, proxyService, configService, reviewService, localBookService)
@@ -321,6 +322,7 @@ fun Application.module() {
             runCatching { subscriptionService.refreshAll() }.onFailure { log.warn("订阅刷新失败", it) }
             ignoreErrors { shelfService.cleanupTemporary() }
             ignoreErrors { engineStore.cleanExpired() }
+            runCatching { userDataService.purgeDeleted() }.onFailure { log.warn("清理已删除用户的数据失败", it) }
             runCatching { webDavService.autoBackupAll() }.onFailure { log.warn("自动 WebDAV 备份失败", it) }
             delay(1.hours)
         }

@@ -142,6 +142,8 @@ class BackupService(
 
     companion object {
         private const val MAX_ENTRY_SIZE = 64L * 1024 * 1024
+        /** 所有文件解压后的总大小：都要读进内存 */
+        private const val MAX_TOTAL_SIZE = 128L * 1024 * 1024
         private const val MAX_POS = 10000
 
         /** 导出的 id 加上这个基数，避免覆盖 App 中已有的记录（App 的 id 一般是毫秒时间戳） */
@@ -442,6 +444,7 @@ class BackupService(
 
     private fun readZip(bytes: ByteArray): Map<String, String> {
         val result = mutableMapOf<String, String>()
+        var all = 0L
         try {
             ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
                 while (true) {
@@ -456,7 +459,8 @@ class BackupService(
                         val n = zip.read(chunk)
                         if (n < 0) break
                         total += n
-                        if (total > MAX_ENTRY_SIZE) throw BadRequestException("$name 过大")
+                        all += n
+                        if (total > MAX_ENTRY_SIZE || all > MAX_TOTAL_SIZE) throw BadRequestException("$name 过大")
                         buf.write(chunk, 0, n)
                     }
                     result[name] = buf.toString(Charsets.UTF_8)

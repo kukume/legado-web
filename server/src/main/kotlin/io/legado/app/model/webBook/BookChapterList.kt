@@ -10,6 +10,7 @@ import io.legado.app.exception.NoStackTraceException
 import io.legado.app.exception.TocEmptyException
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.http.StrResponse
 import io.legado.app.model.Debug
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setChapter
@@ -17,16 +18,47 @@ import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.utils.isTrue
 import io.legado.app.utils.mapAsync
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.flow
 import org.mozilla.javascript.Context
 import io.legado.app.constant.AppPattern
 import kotlinx.coroutines.currentCoroutineContext
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * 获取目录
  */
 object BookChapterList {
+
+    /**
+     * 获取并解析目录的一个分页。出错页（被限流、服务器出错等）里没有章节，当成正常页面会得到不完整的目录，
+     * 覆盖掉原来完整的：重试一次，仍失败则整个目录算获取失败。
+     * 404、410 不算：有的书源靠一直翻到不存在的页来结束
+     */
+    private suspend fun fetchTocPage(
+        bookSource: BookSource,
+        book: Book,
+        url: String,
+        parse: suspend (StrResponse) -> Pair<List<BookChapter>, List<String>>,
+    ): Pair<List<BookChapter>, List<String>> {
+        var code = 0
+        repeat(2) { attempt ->
+            if (attempt > 0) delay(1.seconds)
+            val res = AnalyzeUrl(
+                mUrl = url,
+                source = bookSource,
+                ruleData = book,
+                coroutineContext = currentCoroutineContext()
+            ).getStrResponseAwait() //控制并发访问
+            code = res.raw.code
+            val ok = code in 200..399 || code == 404 || code == 410
+            val data = if (res.body == null) null else parse(res)
+            if (data != null && (ok || data.first.isNotEmpty())) return data
+            Debug.log(bookSource.bookSourceUrl, "获取目录分页失败($code): $url")
+        }
+        throw NoStackTraceException("目录的后续页面获取失败（HTTP $code），请稍后重试")
+    }
 
     suspend fun analyzeChapterList(
         bookSource: BookSource,
@@ -66,22 +98,16 @@ object BookChapterList {
                 var nextUrl = chapterData.second[0]
                 while (nextUrl.isNotEmpty() && !nextUrlList.contains(nextUrl)) {
                     nextUrlList.add(nextUrl)
-                    val analyzeUrl = AnalyzeUrl(
-                        mUrl = nextUrl,
-                        source = bookSource,
-                        ruleData = book,
-                        coroutineContext = currentCoroutineContext()
-                    )
-                    val res = analyzeUrl.getStrResponseAwait() //控制并发访问
-                    res.body?.let { nextBody ->
-                        chapterData = analyzeChapterList(
-                            book, nextUrl, nextUrl,
-                            nextBody, tocRule, listRule, bookSource,
+                    val pageUrl = nextUrl
+                    chapterData = fetchTocPage(bookSource, book, pageUrl) { res ->
+                        analyzeChapterList(
+                            book, pageUrl, pageUrl,
+                            res.body!!, tocRule, listRule, bookSource,
                             isFromBookInfo = isFromBookInfo
                         )
-                        nextUrl = chapterData.second.firstOrNull() ?: ""
-                        chapterList.addAll(chapterData.first)
                     }
+                    nextUrl = chapterData.second.firstOrNull() ?: ""
+                    chapterList.addAll(chapterData.first)
                 }
                 Debug.log(bookSource.bookSourceUrl, "◇目录总页数:${nextUrlList.size}")
             }
@@ -96,18 +122,13 @@ object BookChapterList {
                         emit(urlStr)
                     }
                 }.mapAsync(AppConfig.threadCount) { urlStr ->
-                    val analyzeUrl = AnalyzeUrl(
-                        mUrl = urlStr,
-                        source = bookSource,
-                        ruleData = book,
-                        coroutineContext = currentCoroutineContext()
-                    )
-                    val res = analyzeUrl.getStrResponseAwait() //控制并发访问
-                    analyzeChapterList(
-                        book, urlStr, res.url,
-                        res.body!!, tocRule, listRule, bookSource, false,
-                        isFromBookInfo = isFromBookInfo
-                    ).first
+                    fetchTocPage(bookSource, book, urlStr) { res ->
+                        analyzeChapterList(
+                            book, urlStr, res.url,
+                            res.body!!, tocRule, listRule, bookSource, false,
+                            isFromBookInfo = isFromBookInfo
+                        )
+                    }.first
                 }.collect {
                     chapterList.addAll(it)
                 }

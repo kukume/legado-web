@@ -50,6 +50,9 @@ class SettingService {
         const val LOGIN_IP_MAX_FAILS = "loginIpMaxFails"
         /** 锁定秒数 */
         const val LOGIN_LOCK_SECONDS = "loginLockSeconds"
+        /** 从哪个请求头取客户端 IP（登录失败锁定用）：空表示直接用连接的 IP，见 [clientIpHeaders] */
+        const val CLIENT_IP_HEADER = "clientIpHeader"
+        val clientIpHeaders = listOf("CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For")
         /** 多书源搜索并发数 */
         const val SEARCH_CONCURRENCY = "searchConcurrency"
         /** 单书源搜索超时（秒） */
@@ -97,6 +100,7 @@ class SettingService {
             LOGIN_MAX_FAILS to "5",
             LOGIN_IP_MAX_FAILS to "20",
             LOGIN_LOCK_SECONDS to "300",
+            CLIENT_IP_HEADER to "",
             SEARCH_CONCURRENCY to "16",
             SEARCH_TIMEOUT_SECONDS to "30",
             THREAD_COUNT to "8",
@@ -163,6 +167,9 @@ class SettingService {
         }
         if (allowed[REGISTRATION_MODE]?.let { it !in setOf("invite", "closed") } == true) {
             throw io.legado.web.auth.BadRequestException("registrationMode 只能是 invite/closed")
+        }
+        if (allowed[CLIENT_IP_HEADER]?.let { it.isNotEmpty() && it !in clientIpHeaders } == true) {
+            throw io.legado.web.auth.BadRequestException("客户端 IP 请求头无效")
         }
         allowed[ZLIB_HOST]?.trim()?.takeIf { it.isNotEmpty() }?.let {
             if (!it.startsWith("http://") && !it.startsWith("https://")) {

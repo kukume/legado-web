@@ -101,7 +101,7 @@ class DbEngineStore : EngineStore {
         if ((e.value?.length ?: 0) > MAX_VALUE_CHARS) cache.remove(k) else cache[k] = e
     }
 
-    /** 清除某用户与指定前缀相关的内存缓存（例如删除书源后） */
+    /** 清除某用户的内存缓存（删除用户后，数据库里的由 UserDataService 清理） */
     fun evictUser(userId: Long) {
         val prefix = "$userId|"
         synchronized(cache) { cache.keys.removeIf { it.startsWith(prefix) } }
@@ -115,14 +115,6 @@ class DbEngineStore : EngineStore {
             EngineCaches.deleteWhere { (EngineCaches.deadline greater 0L) and (EngineCaches.deadline less now) }
         }
         synchronized(cache) { cache.entries.removeIf { it.value.deadline != 0L && it.value.deadline < now } }
-    }
-
-    fun deleteUserData(userId: Long) {
-        dbBlocking {
-            EngineCaches.deleteWhere { EngineCaches.userId eq userId }
-            Cookies.deleteWhere { Cookies.userId eq userId }
-        }
-        evictUser(userId)
     }
 
     private companion object {

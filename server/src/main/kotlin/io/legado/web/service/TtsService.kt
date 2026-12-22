@@ -234,7 +234,7 @@ class TtsService(private val sourceService: SourceService) {
             response.use { res ->
                 val type = res.header("Content-Type")?.substringBefore(";")?.trim().orEmpty()
                 fun fail(prefix: String): Nothing =
-                    throw NoStackTraceException(prefix + res.body.string().take(300))
+                    throw NoStackTraceException(prefix + String(res.body.byteStream().readNBytes(2048), Charsets.UTF_8).take(300))
                 if (!res.isSuccessful) fail("朗读引擎返回错误（${res.code}）：")
                 if (type == "application/json" || type.startsWith("text/")) fail("朗读引擎返回错误：")
                 val ct = tts.contentType

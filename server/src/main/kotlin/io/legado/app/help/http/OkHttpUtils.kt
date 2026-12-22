@@ -1,5 +1,6 @@
 package io.legado.app.help.http
 
+import io.legado.app.exception.NoStackTraceException
 import io.legado.app.utils.EncodingDetect
 import io.legado.app.utils.GSON
 import io.legado.app.utils.Utf8BomUtils
@@ -77,8 +78,23 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { block ->
 
 }
 
+/** 读进内存的响应（网页、JSON 等）的大小上限 */
+const val MAX_BODY_BYTES = 32 * 1024 * 1024
+
+/**
+ * 把响应读进内存，超过 [max] 字节时抛出异常并断开连接。地址可以由用户提交、内容由网站决定，
+ * 不限制的话一个很大的文件就能耗尽内存
+ */
+fun ResponseBody.limitedBytes(max: Int = MAX_BODY_BYTES): ByteArray = use {
+    fun tooLarge(): Nothing = throw NoStackTraceException("返回的内容过大（最大 ${max / 1024 / 1024}MB）")
+    if (contentLength() > max) tooLarge()
+    val bytes = byteStream().readNBytes(max + 1)
+    if (bytes.size > max) tooLarge()
+    bytes
+}
+
 fun ResponseBody.text(encode: String? = null): String {
-    val responseBytes = Utf8BomUtils.removeUTF8BOM(bytes())
+    val responseBytes = Utf8BomUtils.removeUTF8BOM(limitedBytes())
     var charsetName: String? = encode
 
     charsetName?.let {

@@ -15,7 +15,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.v1.core.and
@@ -42,19 +41,21 @@ class ZLibraryService(
     // 每个用户的下载任务（保存在内存，重启后清空）；LinkedHashMap 保持加入顺序
     private val jobs = ConcurrentHashMap<Long, LinkedHashMap<String, DownloadJob>>()
 
-    // 全局下载队列：同一时间只下载一个，其余排队（Channel + 单个消费协程，先进先出）
+    // 全局下载队列：同一时间只下载一个，其余排队，各用户轮流
     private data class Task(val user: UserPrincipal, val book: Book, val groupId: Long, val job: DownloadJob)
-    private val queue = Channel<Task>(Channel.UNLIMITED)
+    private val queue = FairQueue<Task>()
 
     init {
         scope.launch {
-            for (task in queue) runDownload(task)
+            while (true) runDownload(queue.take())
         }
     }
 
     companion object {
         private const val SESSION_KEY = "_zlibSession"
         private const val MAX_JOBS_PER_USER = 50
+        /** 每个用户排队和正在下载的总数上限 */
+        private const val MAX_ACTIVE_PER_USER = 10
     }
 
     private data class StoredSession(val userId: String, val userKey: String, val email: String)
@@ -202,7 +203,7 @@ class ZLibraryService(
 
     // -- 下载任务 ---------------------------------------------------------
     fun jobs(user: UserPrincipal): List<DownloadJob> =
-        jobs[user.id]?.values?.sortedByDescending { it.createdAt } ?: emptyList()
+        jobs[user.id]?.let { mine -> synchronized(mine) { mine.values.toList() } }?.sortedByDescending { it.createdAt } ?: emptyList()
 
     fun startDownload(user: UserPrincipal, book: Book, groupId: Long): DownloadJob {
         requireEnabled()
@@ -227,6 +228,9 @@ class ZLibraryService(
         )
         val userJobs = jobs.getOrPut(user.id) { LinkedHashMap() }
         synchronized(userJobs) {
+            if (userJobs.values.count { it.status != "done" && it.status != "error" } >= MAX_ACTIVE_PER_USER) {
+                throw BadRequestException("最多同时排队 $MAX_ACTIVE_PER_USER 本，请等前面的下载完成后再试")
+            }
             userJobs[job.id] = job
             // 超出上限时移除最旧的已完成/失败任务
             if (userJobs.size > MAX_JOBS_PER_USER) {
@@ -237,8 +241,7 @@ class ZLibraryService(
                     .forEach { userJobs.remove(it.key) }
             }
         }
-        // 加入全局下载队列（同一时间只下载一个，其余排队）
-        queue.trySend(Task(user, book, groupId, job))
+        queue.add(user.id, Task(user, book, groupId, job))
         return job
     }
 
@@ -267,7 +270,7 @@ class ZLibraryService(
             job.status = "error"
             job.error = e.message ?: "下载失败"
         } finally {
-            withContext(Dispatchers.IO) { runCatching { tmp.delete() } }
+            withContext(Dispatchers.IO) { runCatching { tmp.deleteRecursively() } }
         }
     }
 

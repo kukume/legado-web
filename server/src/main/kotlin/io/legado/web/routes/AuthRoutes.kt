@@ -56,8 +56,12 @@ data class AdminUserUpdate(
 )
 data class AdminCreateUser(val username: String = "", val password: String = "")
 
-/** 设置页显示用的服务器信息（只读，不保存）：是否设置了浏览器 */
-private fun serverInfo() = mapOf(
+/**
+ * 设置页显示用的服务器信息（只读，不保存）：是否设置了浏览器；当前请求带有的客户端 IP 请求头
+ * （说明前面有反向代理，提醒管理员选择客户端 IP 的来源）
+ */
+private fun serverInfo(call: io.ktor.server.application.ApplicationCall) = mapOf(
+    "detectedIpHeaders" to SettingService.clientIpHeaders.filter { call.request.headers[it] != null }.joinToString(","),
     "browserAvailable" to (io.legado.app.help.engine.Engine.webViewProvider != null).toString(),
 )
 
@@ -69,6 +73,7 @@ fun Route.authRoutes(
     updates: io.legado.web.service.UpdateService,
     localBooks: io.legado.web.service.LocalBookService,
     ai: io.legado.web.service.AiService,
+    userData: io.legado.web.service.UserDataService,
 ) {
     val loginGuard = LoginGuard(settings)
     route("/api/auth") {
@@ -176,17 +181,19 @@ fun Route.authRoutes(
             }
             delete("/users/{id}") {
                 val admin = call.requireAdmin()
-                userService.delete(admin.id, call.longParam("id"))
+                val id = call.longParam("id")
+                userService.delete(admin.id, id)
+                userData.purge(id)
                 call.respond(OkResponse())
             }
             get("/settings") {
                 call.requireAdmin()
-                call.respond(settings.all() + serverInfo())
+                call.respond(settings.all() + serverInfo(call))
             }
             put("/settings") {
                 call.requireAdmin()
                 settings.update(call.receive<Map<String, String>>())
-                call.respond(settings.all() + serverInfo())
+                call.respond(settings.all() + serverInfo(call))
             }
             /** 当前版本（构建时间）和检查更新的结果；?auto=true 时（管理员打开网页）按需检查一次 */
             get("/update") {

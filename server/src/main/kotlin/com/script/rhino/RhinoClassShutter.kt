@@ -32,130 +32,185 @@ import java.io.ObjectOutputStream
 import java.lang.reflect.Member
 import java.nio.file.FileSystem
 import java.nio.file.Path
-import java.util.Collections
 
 /**
- * 阻止脚本访问敏感类。
- * 服务端版本在阅读原有列表基础上，额外屏蔽了数据库、Web 框架以及本应用内部的类，
- * 防止书源 JS 读取其他用户数据或操作服务器。
+ * 限制脚本能访问的 Java 类：白名单 [allowedClassNamesMatcher] 里的包，再去掉 [protectedClassNamesMatcher] 里的敏感类。
  *
- * 注意：这是黑名单，不可能做到完美——JDK 和依赖里任何一个能读写文件、反射、起线程、发网络请求的类
- * 漏进来都是一次绕过，每次升级 JDK 或新增依赖都可能引入新的可利用类。真正的防线是“只有有‘添加书源’
- * 权限的用户才能把 js 送进引擎”（见 io.legado.web.security.ScriptUrls）。能添加书源的用户本就被信任可写 js，
- * 对这类用户此黑名单只是纵深防御。长期更稳妥的做法是改为白名单，但需用大量真实书源验证常用类后再切换。
+ * 以前只有黑名单，JDK 和依赖里总有漏网的类（commons-text 的 StringLookup 能读任意文件和环境变量、
+ * java.util.logging.FileHandler 能写文件等），每次升级依赖还可能带来新的，所以改成白名单：
+ * 只放行书源用得到的字符串、集合、加解密、网页解析和请求等。Android 上没有的类（java.awt、javax.swing 等）书源不会用到。
+ *
+ * 有书源确实需要名单外的类时，确认它不能读写文件、起线程、反射或绕过 NetworkGuard 发请求后再加。
  */
 object RhinoClassShutter : ClassShutter {
 
+    private val allowedClassNamesMatcher by lazy {
+        listOf(
+            "java.lang",
+            "java.util",
+            "java.math",
+            "java.text",
+            "java.time",
+            "java.security",
+            "java.net",
+            "java.io",
+            "java.nio",
+            "javax.crypto",
+            "kotlin",
+            // android.util.Base64、TextUtils 等的替代实现
+            "android",
+            "org.jsoup",
+            "org.w3c.dom",
+            "org.seimicrawler.xpath",
+            "okhttp3",
+            "okio",
+            "com.google.gson",
+            "com.jayway.jsonpath",
+            "net.minidev.json",
+            "org.brotli.dec",
+            "org.apache.commons.text.StringEscapeUtils",
+            "cn.hutool.crypto",
+            // hutool-core 里能读文件、发请求、反射的工具类很多，只放行这些
+            "cn.hutool.core.codec",
+            "cn.hutool.core.collection",
+            "cn.hutool.core.date",
+            "cn.hutool.core.map",
+            "cn.hutool.core.math",
+            "cn.hutool.core.text",
+            "cn.hutool.core.lang.UUID",
+            "cn.hutool.core.util.ArrayUtil",
+            "cn.hutool.core.util.ByteUtil",
+            "cn.hutool.core.util.CharUtil",
+            "cn.hutool.core.util.CharsetUtil",
+            "cn.hutool.core.util.EscapeUtil",
+            "cn.hutool.core.util.HashUtil",
+            "cn.hutool.core.util.HexUtil",
+            "cn.hutool.core.util.IdUtil",
+            "cn.hutool.core.util.NumberUtil",
+            "cn.hutool.core.util.RandomUtil",
+            "cn.hutool.core.util.ReUtil",
+            "cn.hutool.core.util.StrUtil",
+            "io.legado.app",
+        ).let { ClassNameMatcher(it) }
+    }
+
+    /** 白名单的包里不能访问的类和子包 */
     private val protectedClassNamesMatcher by lazy {
         listOf(
             "java.lang.Class",
             "java.lang.ClassLoader",
-            "java.net.URLClassLoader",
-            "java.lang.Runtime",
+            "java.lang.Module",
+            "java.lang.ModuleLayer",
+            "java.lang.Process",
             "java.lang.ProcessBuilder",
-            "java.lang.ProcessImpl",
-            "java.lang.UNIXProcess",
             "java.lang.ProcessHandle",
+            "java.lang.ProcessImpl",
+            "java.lang.Runtime",
+            "java.lang.StackWalker",
             "java.lang.ThreadGroup",
+            "java.lang.classfile",
+            "java.lang.foreign",
+            "java.lang.instrument",
+            "java.lang.invoke",
+            "java.lang.management",
+            "java.lang.module",
+            "java.lang.reflect",
+            // java.lang.Thread 不按名字屏蔽：书源常用 java.lang.Thread.sleep 等待，
+            // 由 RhinoWrapFactory 换成只有 sleep 的 ScriptThread；Thread 实例仍由下面的 protectedClasses 挡住
+
+            "java.io.Console",
             "java.io.File",
             "java.io.FileDescriptor",
             "java.io.FileInputStream",
             "java.io.FileOutputStream",
-            "java.io.PrintStream",
             "java.io.FileReader",
             "java.io.FileWriter",
-            "java.io.PrintWriter",
-            "java.io.UnixFileSystem",
-            "java.io.WinNTFileSystem",
-            "java.io.RandomAccessFile",
             "java.io.ObjectInputStream",
             "java.io.ObjectOutputStream",
-            "java.security.AccessController",
-            "java.nio.file.Paths",
-            "java.nio.file.Files",
-            "java.nio.file.FileSystems",
+            "java.io.PrintStream",
+            "java.io.PrintWriter",
+            "java.io.RandomAccessFile",
+            "java.io.UnixFileSystem",
+            "java.io.WinNTFileSystem",
+            "java.nio.channels",
+            "java.nio.file",
             "java.util.Formatter",
-            "sun.misc.Unsafe",
-            // 可实例化任意类、调用任意方法的“表达式/反序列化”类（XMLDecoder、Expression、Statement 等）
-            "java.beans",
-            // 起线程可绕过书源超时和取消；下面几类线程池同理。
-            // java.lang.Thread 不按名字屏蔽：书源常用 java.lang.Thread.sleep 等待，
-            // 由 RhinoWrapFactory 换成只有 sleep 的 ScriptThread；Thread 实例仍由下面的 protectedClasses 挡住
-            "java.util.concurrent.Executors",
-            "java.util.concurrent.ThreadPoolExecutor",
-            "java.util.concurrent.ScheduledThreadPoolExecutor",
-            "java.util.concurrent.ForkJoinPool",
+            "java.util.logging",
+            "java.util.jar",
+            "java.util.prefs",
+            "java.util.zip.ZipFile",
+
+            "java.util.ResourceBundle",
+            "java.util.ServiceLoader",
+            "java.util.spi",
+
+            // 起线程可绕过书源超时和取消
+            "java.util.Timer",
             "java.util.concurrent.CompletableFuture",
+            "java.util.concurrent.Executors",
+            "java.util.concurrent.ForkJoinPool",
+            "java.util.concurrent.ForkJoinTask",
+            "java.util.concurrent.ScheduledThreadPoolExecutor",
+            "java.util.concurrent.StructuredTaskScope",
+            "java.util.concurrent.SubmissionPublisher",
+            "java.util.concurrent.ThreadPoolExecutor",
+
             // 直接发网络请求会绕过内网防护（NetworkGuard 只作用于引擎的 OkHttp）。
-            // 注意：java.net.URL / URLConnection 不整类屏蔽——书源常用 URL 解析地址（importClass(java.net.URL)），
-            // 屏蔽整类会破坏书源；改为在包装实例时屏蔽 openConnection / openStream 等发请求的方法（见 RhinoWrapFactory）
-            "java.net.Socket",
-            "java.net.ServerSocket",
+            // java.net.URL 不整类屏蔽——书源常用它解析地址，改为屏蔽发请求的方法（见 RhinoWrapFactory）
+            "java.net.Authenticator",
+            "java.net.CookieHandler",
             "java.net.DatagramSocket",
+            "java.net.HttpURLConnection",
+            "java.net.Inet4Address",
+            "java.net.Inet6Address",
+            "java.net.InetAddress",
+            "java.net.JarURLConnection",
             "java.net.MulticastSocket",
+            "java.net.NetworkInterface",
             "java.net.Proxy",
             "java.net.ProxySelector",
-            "javax.net",
+            "java.net.ResponseCache",
+            "java.net.ServerSocket",
+            "java.net.Socket",
+            "java.net.URLClassLoader",
+            "java.net.URLStreamHandler",
+            "java.net.http",
+            "java.net.spi",
 
-            "cn.hutool.core.lang.JarClassLoader",
-            "cn.hutool.core.lang.Singleton",
-            "cn.hutool.core.util.RuntimeUtil",
-            "cn.hutool.core.util.ClassLoaderUtil",
-            "cn.hutool.core.util.ReflectUtil",
-            "cn.hutool.core.util.SerializeUtil",
-            "cn.hutool.core.util.ClassUtil",
-            "org.mozilla.javascript.DefiningClassLoader",
-            "okio.JvmSystemFileSystem",
+            "java.security.AccessController",
+            "java.security.Policy",
+            "java.security.Security",
+            "java.security.cert.CertPathBuilder",
+            "java.security.cert.CertPathValidator",
+            "java.security.cert.CertStore",
+
+            "kotlin.concurrent",
+            "kotlin.io",
+            "kotlin.reflect",
+            "kotlin.system",
+
+            "okio.FileSystem",
             "okio.JvmFileHandle",
-            "okio.NioSystemFileSystem",
+            "okio.JvmSystemFileSystem",
             "okio.NioFileSystemFileHandle",
+            "okio.NioSystemFileSystem",
             "okio.Path",
 
-            "cn.hutool.core.io",
-            "cn.hutool.core.bean",
-            "cn.hutool.core.lang.reflect",
-            "java.nio.file",
-            "java.nio.channels",
-            "java.lang.reflect",
-            "java.lang.invoke",
-            "java.lang.management",
-            "java.sql",
-            "javax.sql",
-            "javax.management",
-            "javax.script",
-            "javax.naming",
-            "java.rmi",
-            "jdk",
-            "com.sun",
-            "com.script",
-            "org.mozilla",
-            "sun",
-            // 服务端内部
-            "io.legado.web",
+            "cn.hutool.core.text.csv",
+
             // Engine.store 能读写所有用户的 Cookie、缓存，Engine.secret 是登录信息的加密密钥
             "io.legado.app.help.engine",
-            "org.jetbrains.exposed",
-            "com.zaxxer",
-            "org.sqlite",
-            "org.postgresql",
-            "io.ktor",
-            "io.netty",
-            "ch.qos.logback",
-            "org.slf4j",
-            "com.auth0",
-            "at.favre",
+            // 按路径读写、清空文件
+            "io.legado.app.lib.mobi",
+            "io.legado.app.model.localBook",
+            "io.legado.app.utils.ACache",
+            "io.legado.app.utils.EncodingDetect",
         ).let { ClassNameMatcher(it) }
     }
 
-    private val systemClassProtectedName by lazy {
-        Collections.unmodifiableSet(
-            hashSetOf(
-                "load", "loadLibrary", "exit", "getenv", "getProperty", "getProperties",
-                "setProperty", "setProperties", "clearProperty", "setOut", "setErr", "setIn",
-                "console", "inheritedChannel", "setSecurityManager", "getLogger"
-            )
-        )
-    }
+    /** System 只放行这些，其余的能读环境变量、系统属性，或让服务退出 */
+    private val systemAllowedNames =
+        setOf("currentTimeMillis", "nanoTime", "lineSeparator", "arraycopy", "identityHashCode")
 
     private val protectedClasses by lazy {
         arrayOf(
@@ -170,10 +225,10 @@ object RhinoClassShutter : ClassShutter {
             okio.Path::class.java,
             FileSystem::class.java,
             Path::class.java,
-            // 即使通过别的途径拿到实例（如 new java.lang.Thread(..)）也挡住。
-            // URL / URLConnection 不在此列：它们由 RhinoWrapFactory 包装并屏蔽发请求的方法，解析仍可用
+            // 即使通过别的途径拿到实例（如 new java.lang.Thread(..)）也挡住
             java.net.Socket::class.java,
             java.net.ServerSocket::class.java,
+            java.net.URLConnection::class.java,
             Thread::class.java,
         )
     }
@@ -193,6 +248,7 @@ object RhinoClassShutter : ClassShutter {
             is Path,
             is java.net.Socket,
             is java.net.ServerSocket,
+            is java.net.URLConnection,
             is Thread -> return false
         }
         return visibleToScripts(obj.javaClass.name)
@@ -204,21 +260,25 @@ object RhinoClassShutter : ClassShutter {
                 return false
             }
         }
-        return true
+        return visibleToScripts(clazz.name)
     }
 
     fun wrapJavaClass(scope: Scriptable, javaClass: Class<*>): Scriptable {
         return when (javaClass) {
-            System::class.java -> {
-                ProtectedNativeJavaClass(scope, javaClass, systemClassProtectedName)
-            }
+            System::class.java -> ProtectedNativeJavaClass(scope, javaClass) { it !in systemAllowedNames }
+            // 影响整个服务的全局设置
+            java.net.URL::class.java -> ProtectedNativeJavaClass(scope, javaClass) { it == "setURLStreamHandlerFactory" }
+            java.util.Locale::class.java, java.util.TimeZone::class.java ->
+                ProtectedNativeJavaClass(scope, javaClass) { it == "setDefault" || it == "default" }
 
             else -> ProtectedNativeJavaClass(scope, javaClass)
         }
     }
 
     override fun visibleToScripts(fullClassName: String): Boolean {
-        return !protectedClassNamesMatcher.match(fullClassName)
+        // 数组（元素取出时单独检查）、JavaAdapter 生成的类（adapter1）没有包名
+        if (fullClassName.startsWith("[") || '.' !in fullClassName) return true
+        return allowedClassNamesMatcher.match(fullClassName) && !protectedClassNamesMatcher.match(fullClassName)
     }
 
 }

@@ -1,5 +1,6 @@
 package io.legado.web.service
 
+import io.legado.app.help.http.limitedBytes
 import io.legado.web.auth.BadRequestException
 import io.legado.web.security.NetworkGuard
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,9 @@ class WebDavClient(
         private val guardedClient: OkHttpClient by lazy {
             client.newBuilder().socketFactory(NetworkGuard.socketFactory).build()
         }
+
+        /** 列目录的响应大小上限（地址由用户填写，不能无限制地读进内存） */
+        private const val MAX_LIST_BYTES = 16 * 1024 * 1024
 
         private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?>
 <a:propfind xmlns:a="DAV:"><a:prop><a:displayname/><a:resourcetype/><a:getcontentlength/><a:getlastmodified/></a:prop></a:propfind>"""
@@ -111,7 +115,7 @@ class WebDavClient(
         val xml = exec(req) {
             if (it.code == 404) return@exec null
             if (!it.isSuccessful) it.fail("列出文件")
-            it.body.string()
+            String(it.body.limitedBytes(MAX_LIST_BYTES), Charsets.UTF_8)
         } ?: return emptyList()
         val selfPath = URI(url).path.trimEnd('/')
         val doc = Jsoup.parse(xml, "", Parser.xmlParser())

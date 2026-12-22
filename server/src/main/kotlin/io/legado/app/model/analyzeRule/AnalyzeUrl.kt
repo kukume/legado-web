@@ -27,6 +27,7 @@ import io.legado.app.help.http.addHeaders
 import io.legado.app.help.http.get
 import io.legado.app.help.http.getProxyClient
 import io.legado.app.help.http.newCallResponse
+import io.legado.app.help.http.limitedBytes
 import io.legado.app.help.http.newCallStrResponse
 import io.legado.app.help.http.postForm
 import io.legado.app.help.http.postJson
@@ -691,7 +692,7 @@ class AnalyzeUrl(
         getByteArrayIfDataUri()?.let {
             return it
         }
-        return getResponseAwait().body.bytes()
+        return getResponseAwait().body.limitedBytes()
     }
 
     fun getByteArray(): ByteArray {

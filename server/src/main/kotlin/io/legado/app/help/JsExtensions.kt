@@ -57,7 +57,6 @@ import org.mozilla.javascript.ScriptableObject
 import org.mozilla.javascript.Undefined
 import org.mozilla.javascript.Wrapper
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URLEncoder
 import java.nio.charset.Charset
@@ -67,10 +66,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.SimpleTimeZone
 import java.util.UUID
-import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+
+/** 从 zip 里读取单个文件的上限（内容放在内存里） */
+private const val MAX_ZIP_CONTENT_BYTES = 32 * 1024 * 1024
 
 internal fun parseJsRequestHeaders(headers: Any?): Map<String, String> {
     val rawHeaders = when (headers) {
@@ -498,17 +499,7 @@ interface JsExtensions : JsEncodeUtils {
         val type = analyzeUrl.type ?: JsFileHelper.getSuffix(url)
         val file = JsFileHelper.resolve("${MD5Utils.md5Encode16(url)}.${type}")
         file.delete()
-        analyzeUrl.getInputStream().use { iStream ->
-            file.parentFile?.mkdirs()
-            try {
-                file.outputStream().buffered().use { oStream ->
-                    iStream.copyTo(oStream)
-                }
-            } catch (e: Throwable) {
-                file.delete()
-                throw e
-            }
-        }
+        analyzeUrl.getInputStream().use { JsFileHelper.save(it, file) }
         return JsFileHelper.relative(file)
     }
 
@@ -529,11 +520,8 @@ interface JsExtensions : JsEncodeUtils {
         val type = AnalyzeUrl(url, source = getSource(), coroutineContext = context).type
             ?: return ""
         val file = JsFileHelper.resolve("${MD5Utils.md5Encode16(url)}.${type}")
-        file.parentFile?.mkdirs()
         HexUtil.decodeHex(content).let {
-            if (it.isNotEmpty()) {
-                file.writeBytes(it)
-            }
+            if (it.isNotEmpty()) JsFileHelper.save(it.inputStream(), file)
         }
         return JsFileHelper.relative(file)
     }
@@ -955,15 +943,14 @@ interface JsExtensions : JsEncodeUtils {
         } else {
             HexUtil.decodeHex(url)
         }
-        val bos = ByteArrayOutputStream()
         ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
-            var entry: ZipEntry
-            while (zis.nextEntry.also { entry = it } != null) {
-                if (entry.name.equals(path)) {
-                    zis.use { it.copyTo(bos) }
-                    return bos.toByteArray()
-                }
-                entry = zis.nextEntry
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                if (entry.name != path) continue
+                // 不信任压缩包里声明的大小，解压后过大时报错（防压缩炸弹占满内存）
+                val content = zis.readNBytes(MAX_ZIP_CONTENT_BYTES + 1)
+                if (content.size > MAX_ZIP_CONTENT_BYTES) throw NoStackTraceException("压缩包里的文件过大")
+                return content
             }
         }
 

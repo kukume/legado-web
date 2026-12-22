@@ -24,6 +24,7 @@
  */
 package com.script.rhino
 
+import io.legado.web.security.NetworkGuard
 import org.mozilla.javascript.Context
 import org.mozilla.javascript.NativeJavaPackage
 import org.mozilla.javascript.ScriptRuntime
@@ -50,8 +51,7 @@ object RhinoWrapFactory : WrapFactory() {
     private val factories = hashMapOf<Class<*>, JavaObjectWrapFactory>()
 
     // URL.openConnection / openStream / getContent 会发起网络请求，绕过只作用于 OkHttp 的内网防护，屏蔽之
-    private val urlBlockedMethods = setOf("openConnection", "openStream", "getContent")
-    private val urlConnectionBlockedMethods = setOf("getInputStream", "getOutputStream", "connect", "getContent")
+    private val urlBlockedMethods = setOf("openConnection", "openStream", "getContent", "content")
 
     override fun wrapAsJavaObject(
         cx: Context,
@@ -62,10 +62,15 @@ object RhinoWrapFactory : WrapFactory() {
         if (!RhinoClassShutter.visibleToScripts(javaObject)) {
             return null
         }
-        // URL / URLConnection：允许解析地址，屏蔽发起网络请求的方法（否则会绕过内网防护）
         when (javaObject) {
+            // 允许解析地址，屏蔽发起网络请求的方法（否则会绕过内网防护）
             is java.net.URL -> return ProtectedNativeJavaObject(scope, javaObject, java.net.URL::class.java, urlBlockedMethods)
-            is java.net.URLConnection -> return ProtectedNativeJavaObject(scope, javaObject, java.net.URLConnection::class.java, urlConnectionBlockedMethods)
+            is org.jsoup.Connection -> return GuardedJsoupConnection(scope, javaObject)
+            // 脚本自己创建的 OkHttpClient 也要经过内网防护
+            is okhttp3.OkHttpClient -> if (javaObject.socketFactory !== NetworkGuard.socketFactory) {
+                val guarded = javaObject.newBuilder().socketFactory(NetworkGuard.socketFactory).build()
+                return CatchableNativeJavaObject(scope, guarded, okhttp3.OkHttpClient::class.java)
+            }
         }
         val declaredType = staticType ?: TypeInfo.NONE
         val useRuntimeListType = javaObject.javaClass.name == JSoupElementsClassName &&

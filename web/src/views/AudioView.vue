@@ -9,6 +9,7 @@ import {
 import BookCover from '@/components/BookCover.vue'
 import { audioApi, shelfApi } from '@/api'
 import { getToken, proxyImage } from '@/api/http'
+import { useMediaProgress } from '@/composables/useMediaProgress'
 import type { Book, Chapter } from '@/api/types'
 import { t } from '@/i18n'
 
@@ -52,12 +53,21 @@ function fmt(sec: number) {
   return `${h ? h + ':' : ''}${mm}:${String(s).padStart(2, '0')}`
 }
 
+const progress = useMediaProgress(bookId)
+/** 已经开始加载某一集（刚打开页面时还没有位置可存） */
+let opened = false
+/** 当前这一集已经加载出来：之前播放器的时间是 0 或上一集的，不能当作进度 */
+let ready = false
+/** 当前位置（毫秒）。还没加载出来时是准备跳到的位置 */
+const currentMs = () => Math.round((ready ? (audio.value?.currentTime ?? position.value) : position.value) * 1000)
+
 // ---------------- 加载 ----------------
 
 onMounted(async () => {
   try {
     const [b, c] = await Promise.all([shelfApi.get(bookId.value), shelfApi.chapters(bookId.value)])
     book.value = b
+    progress.setSaved(b.durChapterIndex, b.durChapterPos)
     chapters.value = c
     document.title = t('{0} - 听书', [b.name])
     if (!c.length) {
@@ -100,6 +110,8 @@ async function load(index: number, startMs = 0, autoplay = true, refresh = false
   const el = audio.value
   if (!el || !chapters.value[index]) return
   if (index !== cur.value) saveProgress()
+  opened = true
+  ready = false
   cur.value = index
   error.value = ''
   retried = refresh
@@ -145,6 +157,7 @@ function onLoadedMetadata() {
   duration.value = el.duration || 0
   if (pendingSeek > 0 && (!el.duration || pendingSeek < el.duration - 1)) el.currentTime = pendingSeek
   pendingSeek = 0
+  ready = true
   if (pendingPlay) play()
   buffering.value = false
 }
@@ -152,7 +165,7 @@ function onLoadedMetadata() {
 function onAudioError() {
   // 音频地址可能过期：重新从书源获取一次
   if (!retried) {
-    load(cur.value, Math.round((audio.value?.currentTime || position.value) * 1000), playing.value || pendingPlay, true)
+    load(cur.value, currentMs(), playing.value || pendingPlay, true)
     return
   }
   buffering.value = false
@@ -221,6 +234,8 @@ function onEnded() {
 
 function onTimeUpdate() {
   const el = audio.value!
+  // 切换时播放器归零也会触发
+  if (!ready) return
   if (!seeking.value) position.value = el.currentTime
   if (el.duration && el.duration !== duration.value) duration.value = el.duration
   if (Date.now() - lastSave > 10_000 && playing.value) saveProgress()
@@ -235,21 +250,9 @@ watch(rate, (r) => {
 
 let lastSave = 0
 function saveProgress(keepalive = false) {
-  if (!book.value || !chapter.value) return
+  if (!opened || !chapter.value) return
   lastSave = Date.now()
-  const index = cur.value
-  const pos = Math.round((audio.value?.currentTime ?? position.value) * 1000)
-  const title = chapter.value.title
-  if (keepalive) {
-    fetch(`/api/shelf/${bookId.value}/progress`, {
-      method: 'PUT',
-      keepalive: true,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-      body: JSON.stringify({ index, pos, title, time: Date.now() }),
-    }).catch(() => {})
-  } else {
-    shelfApi.progress(bookId.value, index, pos, title).catch(() => {})
-  }
+  progress.save(cur.value, currentMs(), chapter.value.title, keepalive)
 }
 
 function onBeforeUnload() {

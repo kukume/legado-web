@@ -2,7 +2,7 @@
 import { computed, h, onMounted, ref } from 'vue'
 import {
   NAlert, NButton, NDataTable, NIcon, NInput, NInputGroup, NInputNumber, NModal, NRadio, NRadioButton, NRadioGroup,
-  NSpace, NSwitch, NTabs, NTabPane, useDialog, useMessage, type DataTableColumns,
+  NSelect, NSpace, NSwitch, NTabs, NTabPane, useDialog, useMessage, type DataTableColumns,
 } from 'naive-ui'
 import { BookOutline, CloudDownloadOutline, GlobeOutline, HomeOutline, LockClosedOutline, LogoGithub, PeopleOutline, ShieldCheckmarkOutline, SparklesOutline, SpeedometerOutline } from '@vicons/ionicons5'
 import InviteManager from '@/components/InviteManager.vue'
@@ -48,6 +48,11 @@ const aiKeySet = ref(false)
 
 /** 加载 / 保存后的设置，用来判断是否有未保存的修改 */
 const savedSettings = ref('{}')
+
+const ipHeaderOptions = computed(() => [
+  { label: t('直接连接'), value: '' },
+  ...['CF-Connecting-IP', 'X-Real-IP', 'X-Forwarded-For'].map((h) => ({ label: h, value: h })),
+])
 const dirty = computed(() => JSON.stringify(settings.value) !== savedSettings.value)
 
 function applySettings(s: Record<string, string>) {
@@ -116,7 +121,7 @@ const resetPwd = ref('')
 function remove(u: User) {
   dialog.warning({
     title: t('删除用户'),
-    content: t('确定删除用户「{0}」？该用户的书架数据不会被立即清理。', [u.username]),
+    content: t('确定删除用户「{0}」？该用户的书架、书源、上传的书籍等全部数据都会删除，无法恢复。', [u.username]),
     positiveText: t('删除'),
     negativeText: t('取消'),
     onPositiveClick: async () => {
@@ -458,6 +463,18 @@ async function saveSettings() {
                 </div>
                 <div class="set-control">
                   <n-input-number :value="Number(settings.loginLockSeconds ?? 300)" :min="1" size="small" class="num" @update:value="(v: number | null) => (settings.loginLockSeconds = String(v ?? 300))" />
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <div class="set-label">{{ t('客户端 IP 来源') }}</div>
+                  <div class="set-desc">{{ t('用反向代理或 CDN 时选择它设置的请求头，否则所有人会被当成同一个 IP；没有用时必须选“直接连接”，请求头可以伪造') }}</div>
+                  <div v-if="!settings.clientIpHeader && settings.detectedIpHeaders" class="set-desc warn">
+                    {{ t('当前是通过反向代理访问的，检测到请求头：{0}', [settings.detectedIpHeaders.split(',').join(', ')]) }}
+                  </div>
+                </div>
+                <div class="set-control">
+                  <n-select v-model:value="settings.clientIpHeader" :options="ipHeaderOptions" size="small" style="width: 170px" />
                 </div>
               </div>
             </div>
@@ -865,6 +882,10 @@ async function saveSettings() {
   font-size: 12px;
   line-height: 1.6;
   color: var(--app-text-2);
+}
+
+.set-desc.warn {
+  color: #d9822b;
 }
 
 .set-control {

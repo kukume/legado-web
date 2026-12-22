@@ -1,6 +1,7 @@
 package io.legado.web.service
 
 import io.legado.app.data.entities.Book
+import io.legado.app.help.http.limitedBytes
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 import io.legado.app.model.analyzeRule.AnalyzeUrl
@@ -8,6 +9,9 @@ import io.legado.app.utils.isDataUrl
 import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.UserPrincipal
 import io.legado.web.engine.runEngine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
 data class ProxiedImage(val bytes: ByteArray, val contentType: String?)
@@ -16,6 +20,15 @@ class ProxyService(
     private val sourceService: SourceService,
     private val shelfService: ShelfService,
 ) {
+    private companion object {
+        /** 单张图片的大小上限 */
+        const val MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+        /** 每个用户同时加载的图片数，其余的排队：图片要整张读进内存（可能还要解密） */
+        const val MAX_CONCURRENT = 6
+    }
+
+    private val slots = ConcurrentHashMap<Long, Semaphore>()
 
     /**
      * 通过书源（带请求头、cookie、并发限制）获取图片，支持封面解密和正文图片解密 js
@@ -39,7 +52,7 @@ class ProxyService(
         val source = stored?.source
         // 图片地址参数里的 js 会在加载时执行（与 App 相同），但加载图片不应弹出书源网页
         val ctx = io.legado.app.help.engine.EngineContext(user.id).apply { suppressUi = true }
-        return runEngine(user.id, 60_000, ctx = ctx) {
+        return slots.computeIfAbsent(user.id) { Semaphore(MAX_CONCURRENT) }.withPermit { runEngine(user.id, 60_000, ctx = ctx) {
             val analyzeUrl = AnalyzeUrl(url, source = source, ruleData = book, coroutineContext = coroutineContext)
             var contentType: String? = null
             var bytes = if (url.isDataUrl()) {
@@ -47,7 +60,7 @@ class ProxyService(
             } else {
                 val res = analyzeUrl.getResponseAwait()
                 contentType = res.header("Content-Type")
-                res.body.bytes()
+                res.body.limitedBytes(MAX_IMAGE_BYTES)
             }
             val decodeJs = if (cover) source?.coverDecodeJs else source?.getContentRule()?.imageDecode
             if (!decodeJs.isNullOrBlank() && source != null) {
@@ -60,7 +73,7 @@ class ProxyService(
                 }
             }
             ProxiedImage(bytes, contentType ?: sniff(bytes))
-        }
+        } }
     }
 
     private fun sniff(b: ByteArray): String {

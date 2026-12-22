@@ -7,7 +7,8 @@ import {
   ArrowBackOutline, Play, AlbumsOutline, SpeedometerOutline, VolumeMuteOutline, ExpandOutline, ContractOutline, PlayForward,
 } from '@vicons/ionicons5'
 import { audioApi, shelfApi } from '@/api'
-import { getToken, proxyImage } from '@/api/http'
+import { proxyImage } from '@/api/http'
+import { useMediaProgress } from '@/composables/useMediaProgress'
 import type { Book, Chapter } from '@/api/types'
 import { attachChapterMedia } from '@/utils/mediaSource'
 import { t } from '@/i18n'
@@ -56,12 +57,21 @@ function fmt(sec: number) {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
+const progress = useMediaProgress(bookId)
+/** 已经开始加载某一集（刚打开页面时还没有位置可存） */
+let opened = false
+/** 当前这一集已经加载出来：之前播放器的时间是 0 或上一集的，不能当作进度 */
+let ready = false
+/** 当前位置（毫秒）。还没加载出来时是准备跳到的位置 */
+const currentMs = () => Math.round((ready ? (video.value?.currentTime ?? position.value) : position.value) * 1000)
+
 // ---------------- 加载 ----------------
 
 onMounted(async () => {
   try {
     const [b, c] = await Promise.all([shelfApi.get(bookId.value), shelfApi.chapters(bookId.value)])
     book.value = b
+    progress.setSaved(b.durChapterIndex, b.durChapterPos)
     eps.value = c.filter((x) => !x.isVolume)
     document.title = t('{0} - 短剧', [b.name])
     if (!eps.value.length) {
@@ -97,6 +107,8 @@ async function load(i: number, startMs = 0, refresh = false) {
   const el = video.value
   if (!el || !eps.value[i]) return
   if (i !== cur.value) saveProgress()
+  opened = true
+  ready = false
   cur.value = i
   error.value = ''
   retried = refresh
@@ -124,6 +136,7 @@ function onLoadedMetadata() {
   duration.value = el.duration || 0
   if (pendingSeek > 0 && (!el.duration || pendingSeek < el.duration - 1)) el.currentTime = pendingSeek
   pendingSeek = 0
+  ready = true
   buffering.value = false
   play()
   prefetchNext()
@@ -144,7 +157,7 @@ function prefetchNext() {
 function onVideoError() {
   // 视频地址可能过期：重新从书源获取一次
   if (!retried) {
-    load(cur.value, Math.round((video.value?.currentTime || position.value) * 1000), true)
+    load(cur.value, currentMs(), true)
     return
   }
   buffering.value = false
@@ -182,6 +195,8 @@ function toggle() {
 
 function onTimeUpdate() {
   const el = video.value!
+  // 切换时播放器归零也会触发
+  if (!ready) return
   if (!draggingBar.value) position.value = el.currentTime
   if (el.duration && el.duration !== duration.value) duration.value = el.duration
   if (Date.now() - lastSave > 10_000 && playing.value) saveProgress()
@@ -467,19 +482,9 @@ function epLabel(c: Chapter, i: number) {
 let lastSave = 0
 function saveProgress(keepalive = false) {
   const ep = episode.value
-  if (!book.value || !ep) return
+  if (!opened || !ep) return
   lastSave = Date.now()
-  const pos = Math.round((video.value?.currentTime ?? position.value) * 1000)
-  if (keepalive) {
-    fetch(`/api/shelf/${bookId.value}/progress`, {
-      method: 'PUT',
-      keepalive: true,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-      body: JSON.stringify({ index: ep.index, pos, title: ep.title, time: Date.now() }),
-    }).catch(() => {})
-  } else {
-    shelfApi.progress(bookId.value, ep.index, pos, ep.title).catch(() => {})
-  }
+  progress.save(ep.index, currentMs(), ep.title, keepalive)
 }
 function onBeforeUnload() {
   saveProgress(true)

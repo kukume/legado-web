@@ -126,6 +126,8 @@ object Books : LongIdTable("books") {
     val type = integer("type").default(8)
     val groupId = long("group_id").default(0)
     val inShelf = bool("in_shelf").default(true)
+    /** 移出书架的时间：过一段时间没有再读、也没有重新加入就删除（见 ShelfService.cleanupTemporary） */
+    val removedAt = long("removed_at").default(0)
     val latestChapterTitle = text("latest_chapter_title").nullable()
     val latestChapterTime = long("latest_chapter_time").default(0)
     val lastCheckTime = long("last_check_time").default(0)

@@ -19,10 +19,13 @@ import io.legado.web.local.PdfParser
 import io.legado.web.local.TxtParser
 import io.legado.web.local.UmdParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URLEncoder
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 本地书籍（用户上传的 EPUB / TXT / MOBI / AZW3 / AZW / UMD / PDF）。
@@ -100,6 +103,9 @@ class LocalBookService(
 
     // ---------------- 导入 ----------------
 
+    /** 同一用户逐本导入：检查剩余空间到保存文件之间不能插入另一次导入，否则会一起超出配额 */
+    private val importLocks = ConcurrentHashMap<Long, Mutex>()
+
     data class ImportOptions(
         val groupId: Long = 0,
         /** 从备份恢复时保留原来的文件名（bookUrl 不变） */
@@ -174,6 +180,9 @@ class LocalBookService(
      * 导入上传的文件：检查格式与配额，解析目录，保存文件和书籍记录。[upload] 为临时文件，调用方负责删除。
      */
     suspend fun import(user: UserPrincipal, upload: File, originalName: String, options: ImportOptions = ImportOptions()): BookDto =
+        importLocks.computeIfAbsent(user.id) { Mutex() }.withLock { importOne(user, upload, originalName, options) }
+
+    private suspend fun importOne(user: UserPrincipal, upload: File, originalName: String, options: ImportOptions): BookDto =
         withContext(Dispatchers.IO) {
             if (!options.force && !enabled()) throw ForbiddenException("管理员已关闭本地书籍上传")
             val size = upload.length()

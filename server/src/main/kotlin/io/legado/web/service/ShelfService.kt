@@ -40,7 +40,6 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsert
-import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.ConcurrentHashMap
 
 data class BookDto(
@@ -754,26 +753,14 @@ class ShelfService(
     }
 
     /** 正在获取的正文（同一章同时只向书源请求一次） */
-    private val inflightContent = ConcurrentHashMap<String, CompletableDeferred<String>>()
+    private val contentCalls = SharedCalls<String, String>()
 
     /**
      * 从书源获取正文。同一章节的并发请求合并为一次：音频 / 视频书源的正文请求常会触发书源后台的转码任务，
      * 重复请求会让后台同时跑多个任务（例如写同一个文件而失败）。
      */
-    private suspend fun fetchContent(user: UserPrincipal, bookId: Long, book: Book, chapter: BookChapter): String {
-        val key = "$bookId:${chapter.index}:${chapter.url}"
-        val mine = CompletableDeferred<String>()
-        val running = inflightContent.putIfAbsent(key, mine)
-        if (running != null) return running.await()
-        return try {
-            fetchContentOnce(user, bookId, book, chapter).also { mine.complete(it) }
-        } catch (e: Throwable) {
-            mine.completeExceptionally(e)
-            throw e
-        } finally {
-            inflightContent.remove(key, mine)
-        }
-    }
+    private suspend fun fetchContent(user: UserPrincipal, bookId: Long, book: Book, chapter: BookChapter): String =
+        contentCalls.run("$bookId:${chapter.index}:${chapter.url}") { fetchContentOnce(user, bookId, book, chapter) }
 
     private suspend fun fetchContentOnce(user: UserPrincipal, bookId: Long, book: Book, chapter: BookChapter): String {
         val stored = sourceService.findByUrl(user, book.origin)
@@ -906,7 +893,10 @@ class ShelfService(
                 u.name?.takeIf { n -> n.isNotBlank() }?.let { v -> it[name] = v.take(255) }
                 u.author?.let { v -> it[author] = v.take(255) }
                 u.groupId?.let { v -> it[groupId] = v }
-                u.inShelf?.let { v -> it[inShelf] = v }
+                u.inShelf?.let { v ->
+                    it[inShelf] = v
+                    if (!v) it[removedAt] = System.currentTimeMillis()
+                }
                 u.customCoverUrl?.let { v -> it[customCoverUrl] = v.ifBlank { null } }
                 u.customIntro?.let { v -> it[customIntro] = v.ifBlank { null } }
                 u.canUpdate?.let { v -> it[canUpdate] = v }
@@ -939,14 +929,17 @@ class ShelfService(
     suspend fun delete(user: UserPrincipal, bookId: Long) {
         val row = bookRow(user, bookId)
         if (LocalBookService.isLocal(row[Books.origin])) localBooks.deleteFile(user.id, row[Books.bookUrl])
-        dbQuery {
-            Books.deleteWhere { Books.id eq bookId }
-            Chapters.deleteWhere { Chapters.bookId eq bookId }
-            ChapterContents.deleteWhere { ChapterContents.bookId eq bookId }
-            Bookmarks.deleteWhere { Bookmarks.bookId eq bookId }
-            AiSummaries.deleteWhere { AiSummaries.bookId eq bookId }
-            io.legado.web.db.BookHighlights.deleteWhere { io.legado.web.db.BookHighlights.bookId eq bookId }
-        }
+        dbQuery { deleteRows(listOf(bookId)) }
+    }
+
+    /** 删除书籍和它的目录、正文、书签、标注、AI 梗概（在事务中调用；本地书的文件另外删除） */
+    private fun deleteRows(ids: List<Long>) {
+        Books.deleteWhere { Books.id inList ids }
+        Chapters.deleteWhere { Chapters.bookId inList ids }
+        ChapterContents.deleteWhere { ChapterContents.bookId inList ids }
+        Bookmarks.deleteWhere { Bookmarks.bookId inList ids }
+        AiSummaries.deleteWhere { AiSummaries.bookId inList ids }
+        io.legado.web.db.BookHighlights.deleteWhere { io.legado.web.db.BookHighlights.bookId inList ids }
     }
 
     /**
@@ -994,10 +987,7 @@ class ShelfService(
             // 同一用户可能已有这个 bookUrl 的临时记录（打开过但没加入书架），先删除；不能删到正在换源的这本
             val tempIds = others.map { it[Books.id].value }
             if (tempIds.isNotEmpty()) {
-                Books.deleteWhere { Books.id inList tempIds }
-                Chapters.deleteWhere { Chapters.bookId inList tempIds }
-                ChapterContents.deleteWhere { ChapterContents.bookId inList tempIds }
-                AiSummaries.deleteWhere { AiSummaries.bookId inList tempIds }
+                deleteRows(tempIds)
             }
             Books.update({ Books.id eq bookId }) {
                 writeBook(it, newBook)
@@ -1012,20 +1002,20 @@ class ShelfService(
         return getBook(user, bookId)
     }
 
-    /** 清理长期未访问的临时书籍（未加入书架） */
+    /** 清理不在书架上的书（临时打开的、移出书架的）：最近 [days] 天内没有读过，也不是这期间打开或移出的 */
     suspend fun cleanupTemporary(days: Int = 7) {
         val before = System.currentTimeMillis() - days * 86400_000L
-        dbQuery {
-            val ids = Books.select(Books.id)
-                .where { (Books.inShelf eq false) and (Books.durChapterTime less before) }
-                .map { it[Books.id].value }
-            ids.forEach { id ->
-                Books.deleteWhere { Books.id eq id }
-                Chapters.deleteWhere { Chapters.bookId eq id }
-                ChapterContents.deleteWhere { ChapterContents.bookId eq id }
-                AiSummaries.deleteWhere { AiSummaries.bookId eq id }
-            }
+        val removed = dbQuery {
+            val rows = Books.select(Books.id, Books.userId, Books.origin, Books.bookUrl)
+                .where {
+                    (Books.inShelf eq false) and (Books.durChapterTime less before) and
+                        (Books.removedAt less before) and (Books.createdAt less before)
+                }.toList()
+            rows.map { it[Books.id].value }.chunked(500).forEach { deleteRows(it) }
+            rows
         }
+        removed.filter { LocalBookService.isLocal(it[Books.origin]) }
+            .forEach { localBooks.deleteFile(it[Books.userId], it[Books.bookUrl]) }
     }
 
     /** 获取书籍对应的引擎对象和书源（图片代理解密用） */

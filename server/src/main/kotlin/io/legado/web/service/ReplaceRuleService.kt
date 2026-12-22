@@ -54,6 +54,11 @@ class ReplaceRuleService {
 
     private val cache = ConcurrentHashMap<Long, List<ReplaceRuleDto>>()
 
+    /** 用户删除后清掉内存里的规则 */
+    fun evict(userId: Long) {
+        cache.remove(userId)
+    }
+
     private fun ResultRow.toDto() = ReplaceRuleDto(
         id = this[ReplaceRules.id].value,
         name = this[ReplaceRules.name],

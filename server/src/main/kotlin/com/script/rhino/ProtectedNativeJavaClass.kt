@@ -3,10 +3,14 @@ package com.script.rhino
 import org.mozilla.javascript.NativeJavaClass
 import org.mozilla.javascript.Scriptable
 
+/** Rhino 允许用 obj["name(参数类型)"] 指定重载：判断要不要屏蔽时只看括号前的方法名 */
+internal fun memberName(name: String) = name.substringBefore('(').trim()
+
+/** [isProtected] 返回 true 的静态成员对脚本不可见 */
 class ProtectedNativeJavaClass(
     scope: Scriptable,
     javaClass: Class<*>,
-    private val protectedName: Set<String> = emptySet()
+    private val isProtected: (String) -> Boolean = { false }
 ) : NativeJavaClass(scope, javaClass) {
 
     private val methodCache = CatchableJavaMethodCache(this)
@@ -15,14 +19,14 @@ class ProtectedNativeJavaClass(
         name: String,
         start: Scriptable?
     ): Boolean {
-        if (protectedName.contains(name)) {
+        if (isProtected(memberName(name))) {
             return false
         }
         return super.has(name, start)
     }
 
     override fun get(name: String, start: Scriptable?): Any? {
-        if (protectedName.contains(name)) {
+        if (isProtected(memberName(name))) {
             return NOT_FOUND
         }
         return catchJavaInvocation {
@@ -35,7 +39,7 @@ class ProtectedNativeJavaClass(
         start: Scriptable?,
         value: Any?
     ) {
-        if (protectedName.contains(name)) {
+        if (isProtected(memberName(name))) {
             return
         }
         catchJavaInvocation {

@@ -51,6 +51,10 @@ data class CacheRequest(val start: Int = 0, val count: Int = 50)
 data class IdsRequest(val ids: List<Long> = emptyList())
 
 /** 更新书架、离线缓存：标记为后台请求，书源有并发率时给阅读时的请求让路 */
+/** 每个用户同时在后台缓存的书 */
+private const val MAX_CACHING_BOOKS = 3
+private val cachingBooks = io.legado.web.service.UserSlots<Long>(MAX_CACHING_BOOKS)
+
 private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + io.legado.app.help.BackgroundRequest)
 
 /** 正在后台更新整个书架的用户 */
@@ -263,7 +267,18 @@ fun Route.shelfRoutes(
                 val req = call.receive<CacheRequest>()
                 val u = call.user
                 val id = call.longParam("id")
-                backgroundScope.launch { shelfService.cacheChapters(u, id, req.start, req.count) }
+                when (cachingBooks.acquire(u.id, id)) {
+                    io.legado.web.service.UserSlots.Result.RUNNING -> throw BadRequestException("这本书正在缓存，完成后再试")
+                    io.legado.web.service.UserSlots.Result.FULL -> throw BadRequestException("最多同时缓存 $MAX_CACHING_BOOKS 本书，请等其中一本完成后再试")
+                    io.legado.web.service.UserSlots.Result.OK -> {}
+                }
+                backgroundScope.launch {
+                    try {
+                        ignoreErrors { shelfService.cacheChapters(u, id, req.start, req.count) }
+                    } finally {
+                        cachingBooks.release(u.id, id)
+                    }
+                }
                 call.respond(OkResponse(message = io.legado.web.i18n.Messages.translate(call, "已开始缓存")))
             }
             delete("/{id}/cache") {
