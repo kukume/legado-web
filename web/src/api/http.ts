@@ -186,7 +186,7 @@ export async function streamNdjson(
 /** 通过后端代理加载图片（带书源请求头、cookie，支持封面解密） */
 export function proxyImage(
   url: string | null | undefined,
-  opts: { sourceId?: number | null; origin?: string; bookId?: number; cover?: boolean } = {},
+  opts: { sourceId?: number | null; origin?: string; bookId?: number; cover?: boolean; avatar?: boolean } = {},
 ): string {
   if (!url) return ''
   if (url.startsWith('data:image')) return url
@@ -197,5 +197,7 @@ export function proxyImage(
   if (opts.origin) p.set('origin', opts.origin)
   if (opts.bookId) p.set('bookId', String(opts.bookId))
   if (opts.cover) p.set('cover', 'true')
+  // 头像和封面一样，不占用书源的并发率
+  if (opts.avatar) p.set('avatar', 'true')
   return `/api/proxy/image?${p.toString()}`
 }

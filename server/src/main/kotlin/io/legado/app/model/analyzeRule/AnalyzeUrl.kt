@@ -582,31 +582,37 @@ class AnalyzeUrl(
 
     /**
      * 访问网站,返回Response
+     *
+     * [skipRateLimit] 不占用书源的并发率（封面、头像等数量多又不重要的图片）
      */
-    suspend fun getResponseAwait(): Response {
+    suspend fun getResponseAwait(skipRateLimit: Boolean = false): Response {
+        if (skipRateLimit) return executeRequest()
         concurrentRateLimiter.withLimit {
-            setCookie()
-            val response = getClient().newCallResponse(retry) {
-                addHeaders(headerMap)
-                when (method) {
-                    RequestMethod.POST -> {
-                        url(urlNoQuery)
-                        val contentType = headerMap["Content-Type"]
-                        val body = body
-                        if (!encodedForm.isNullOrEmpty() || body.isNullOrBlank()) {
-                            postForm(encodedForm ?: "")
-                        } else if (!contentType.isNullOrBlank()) {
-                            val requestBody = body.toRequestBody(contentType.toMediaType())
-                            post(requestBody)
-                        } else {
-                            postJson(body)
-                        }
-                    }
+            return executeRequest()
+        }
+    }
 
-                    else -> get(urlNoQuery, encodedQuery)
+    private suspend fun executeRequest(): Response {
+        setCookie()
+        return getClient().newCallResponse(retry) {
+            addHeaders(headerMap)
+            when (method) {
+                RequestMethod.POST -> {
+                    url(urlNoQuery)
+                    val contentType = headerMap["Content-Type"]
+                    val body = body
+                    if (!encodedForm.isNullOrEmpty() || body.isNullOrBlank()) {
+                        postForm(encodedForm ?: "")
+                    } else if (!contentType.isNullOrBlank()) {
+                        val requestBody = body.toRequestBody(contentType.toMediaType())
+                        post(requestBody)
+                    } else {
+                        postJson(body)
+                    }
                 }
+
+                else -> get(urlNoQuery, encodedQuery)
             }
-            return response
         }
     }
 

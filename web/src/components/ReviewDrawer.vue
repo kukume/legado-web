@@ -148,8 +148,8 @@ async function loadReplies(item: ReviewItem, i: number) {
   }
 }
 
-function img(url: string | null) {
-  return url ? proxyImage(url, { bookId: props.bookId }) : ''
+function img(url: string | null, avatar = false) {
+  return url ? proxyImage(url, { bookId: props.bookId, avatar }) : ''
 }
 
 function fmtCount(n: number | null | undefined) {
@@ -196,7 +196,7 @@ function close() {
             <img
               v-if="item.avatar && !brokenAvatars.has(item.avatar)"
               class="avatar"
-              :src="img(item.avatar)"
+              :src="img(item.avatar, true)"
               alt=""
               loading="lazy"
               @error="onAvatarError(item.avatar!)"

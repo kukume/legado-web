@@ -35,6 +35,7 @@ class ProxyService(
      * @param sourceId 书源 id（可选）
      * @param bookId 书籍 id（正文图片解密时使用）
      * @param cover 是否封面
+     * @param avatar 是否评论头像。封面和头像不占用书源的并发率，否则会拖慢正文和段评
      */
     suspend fun image(
         user: UserPrincipal,
@@ -43,6 +44,7 @@ class ProxyService(
         origin: String?,
         bookId: Long?,
         cover: Boolean,
+        avatar: Boolean = false,
     ): ProxiedImage {
         if (!url.startsWith("http", true) && !url.isDataUrl()) throw BadRequestException("图片地址无效")
         sourceService.requireTrustedUrls(user, url)
@@ -58,7 +60,7 @@ class ProxyService(
             var bytes = if (url.isDataUrl()) {
                 analyzeUrl.getByteArrayAwait()
             } else {
-                val res = analyzeUrl.getResponseAwait()
+                val res = analyzeUrl.getResponseAwait(skipRateLimit = cover || avatar)
                 contentType = res.header("Content-Type")
                 res.body.limitedBytes(MAX_IMAGE_BYTES)
             }

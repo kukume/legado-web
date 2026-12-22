@@ -352,14 +352,14 @@ fun Route.shelfRoutes(
         }
 
         /**
-         * 图片代理：/api/proxy/image?url=&sourceId=&bookId=&cover=true&token=
+         * 图片代理：/api/proxy/image?url=&sourceId=&bookId=&cover=true&avatar=true&token=
          */
         get("/api/proxy/image") {
             val q = call.request.queryParameters
             val url = q["url"] ?: throw BadRequestException("缺少 url")
             val img = proxyService.image(
                 call.user, url, q["sourceId"]?.toLongOrNull(), q["origin"],
-                q["bookId"]?.toLongOrNull(), q["cover"] == "true"
+                q["bookId"]?.toLongOrNull(), q["cover"] == "true", q["avatar"] == "true"
             )
             call.response.cacheControl(CacheControl.MaxAge(maxAgeSeconds = 7 * 86400, visibility = CacheControl.Visibility.Private))
             // 书源图片可能是 SVG（段评气泡等），直接打开代理地址时禁止其中的脚本在本站运行
