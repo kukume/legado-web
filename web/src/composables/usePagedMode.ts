@@ -36,25 +36,117 @@ export function usePagedMode(d: {
   const pageMetrics = reactive({ width: 0, gap: 48, height: 0, colWidth: 0 })
   /** 上下翻页：每页顶部在正文中的偏移 */
   const pageStarts = ref<number[]>([0])
-  /** 换章时暂时关闭翻页过渡，避免跳到最后一页时连续滑过所有页 */
+  /** 换章或跟手拖动时暂时关闭翻页过渡 */
   const noTransition = ref(false)
+  /** 跟手滑动时的实时偏移（px）：左滑/上滑为负，右滑/下滑为正 */
+  const dragOffset = ref(0)
+  /** 跟手滑动松手回弹 / 补全翻页时的过渡时长（ms），null 表示使用默认 CSS 过渡 */
+  const settleDuration = ref<number | null>(null)
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
 
-  const { snapshotPage, snapshotFull, animatePages, finishPageAnims } = usePageAnimation({
+  const {
+    snapshotPage,
+    snapshotFull,
+    createChapterHint,
+    createCurlSession,
+    animatePages,
+    registerPageAnim,
+    finishPageAnims,
+  } = usePageAnimation({
     pager, pageClip, isVertical: d.isVertical, pageMetrics, pageLoading, pageAnim: d.pageAnim,
   })
+
+  function setDragOffset(px: number) {
+    if (settleTimer) {
+      clearTimeout(settleTimer)
+      settleTimer = null
+    }
+    settleDuration.value = null
+    noTransition.value = true
+    dragOffset.value = px
+  }
+
+  /** 跟手平移松手后，以自定义 ease-out 时长过渡到新页或回弹到原位 */
+  function settleSlide(targetDeltaPage: -1 | 0 | 1, duration: number) {
+    if (settleTimer) {
+      clearTimeout(settleTimer)
+      settleTimer = null
+    }
+    // 先把无过渡状态下的当前位置提交给浏览器，再开启过渡到目标页
+    void columns.value?.offsetWidth
+    noTransition.value = false
+    settleDuration.value = duration
+    dragOffset.value = 0
+    if (targetDeltaPage !== 0) {
+      page.value += targetDeltaPage
+      updatePagePos()
+    }
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      settleDuration.value = null
+    }, duration + 40)
+  }
+
+  /** 计算同章内某一页的 transform（供覆盖、仿真、淡入淡出跟手拖动生成相邻页快照） */
+  function pageTransformFor(targetPage: number): string {
+    return d.isVertical.value
+      ? `translateY(${-(pageStarts.value[targetPage] ?? 0)}px)`
+      : `translateX(${-targetPage * (pageMetrics.width + pageMetrics.gap)}px)`
+  }
+
+  /** 计算上下翻页模式下某一页的裁剪高度 */
+  function clipHeightFor(targetPage: number): string | undefined {
+    if (!d.isVertical.value) return undefined
+    const starts = pageStarts.value
+    const next = starts[targetPage + 1]
+    const h = pageMetrics.height
+    return `${next !== undefined ? Math.min(h, next - (starts[targetPage] ?? 0)) : h}px`
+  }
 
   /**
    * 打开章节（分页模式）
    * anim：翻页跨章时的滑动方向，旧页面滑出、新页面滑入，和章内翻页一致
+   * startOffset：跟手跨章滑动松手时的偏移（px），从手指松开处平滑衔接完剩余动画
    */
   /** 每次打开章节加一：连续切换章节时，先发出、后返回的旧结果不能覆盖新章节 */
   let openSeq = 0
 
-  async function openPage(index: number, pos = 0, toLast = false, anim: "next" | "prev" | null = null) {
+  async function openPage(index: number, pos = 0, toLast = false, anim: "next" | "prev" | null = null, startOffset = 0) {
     const seq = ++openSeq
     finishPageAnims()
     const kind = d.pageAnim.value
-    const ghost = !anim || kind === "none" ? null : kind === "slide" ? snapshotPage() : snapshotFull()
+    const hasStart = Math.abs(startOffset) > 0.5
+    // 跟手跨章时先拍下旧页的干净快照（不含 dragOffset），再把快照移到松手时的偏移位置，
+    // 加载期间隐藏底层 pageClip，避免旧正文在原位与偏移快照重叠重影
+    const cleanTransform = hasStart ? pageTransformFor(page.value) : undefined
+    const ghost =
+      !anim || (kind === "none" && !hasStart)
+        ? null
+        : kind === "slide" || kind === "none"
+          ? snapshotPage(cleanTransform)
+          : snapshotFull(cleanTransform ? { transform: cleanTransform } : undefined)
+
+    let hidClip = false
+    if (ghost && hasStart) {
+      const axis = d.isVertical.value ? "translateY" : "translateX"
+      if (kind === "slide" || kind === "none") {
+        ghost.style.transform = `${axis}(${startOffset}px)`
+      } else if (kind === "cover" && anim === "prev") {
+        ghost.classList.add("top", "shadow")
+        ghost.style.transform = `${axis}(${Math.max(0, startOffset)}px)`
+      } else if (kind === "fade") {
+        const dist = (d.isVertical.value ? pager.value?.clientHeight : pager.value?.clientWidth) || 1
+        ghost.classList.add("top")
+        ghost.style.opacity = String(Math.max(0, Math.min(1, 1 - Math.abs(startOffset) / dist)))
+      }
+      if (pageClip.value) {
+        pageClip.value.style.visibility = "hidden"
+        hidClip = true
+      }
+    }
+    dragOffset.value = 0
+    settleDuration.value = null
+
     let slid = false
     // 已缓存的章节几乎瞬间加载完，只有加载较慢时才显示加载中
     const loadingTimer = setTimeout(() => (pageLoading.value = true), 200)
@@ -76,14 +168,19 @@ export function usePagedMode(d: {
       await nextTick()
       void columns.value?.offsetWidth // 让无过渡的位置先生效
       noTransition.value = false
+      if (hidClip && pageClip.value) {
+        pageClip.value.style.visibility = ""
+        hidClip = false
+      }
       if (ghost && anim) {
-        animatePages(ghost, anim)
+        animatePages(ghost, anim, startOffset)
         slid = true
       }
       updatePagePos()
       d.prefetch(index)
     } finally {
       clearTimeout(loadingTimer)
+      if (hidClip && pageClip.value) pageClip.value.style.visibility = ""
       // 被更新的打开操作取代时，加载状态交给它处理
       if (seq === openSeq) {
         pageLoading.value = false
@@ -108,6 +205,18 @@ export function usePagedMode(d: {
     void columns.value?.offsetWidth // 让无过渡的位置先生效
     noTransition.value = false
     if (old) animatePages(old, dir)
+  }
+
+  /** 无动画切到相邻页：跟手覆盖 / 仿真 / 淡入淡出动画已自行完成过渡后提交页码，避免闪烁 */
+  async function turnPageInstant(dir: "next" | "prev") {
+    noTransition.value = true
+    dragOffset.value = 0
+    settleDuration.value = null
+    page.value += dir === "next" ? 1 : -1
+    updatePagePos()
+    await nextTick()
+    void columns.value?.offsetWidth
+    noTransition.value = false
   }
 
   async function measurePages() {
@@ -190,15 +299,22 @@ export function usePagedMode(d: {
 
   const baseColumnStyle = computed(() =>
     d.isVertical.value
-      ? { transform: `translateY(${-(pageStarts.value[page.value] ?? 0)}px)`, "--page-h": `${pageMetrics.height}px` }
+      ? {
+          transform: `translateY(${-(pageStarts.value[page.value] ?? 0) + dragOffset.value}px)`,
+          "--page-h": `${pageMetrics.height}px`,
+        }
       : {
           columnWidth: `${pageMetrics.colWidth || pageMetrics.width}px`,
           columnGap: `${pageMetrics.gap}px`,
-          transform: `translateX(${-page.value * (pageMetrics.width + pageMetrics.gap)}px)`,
+          transform: `translateX(${-page.value * (pageMetrics.width + pageMetrics.gap) + dragOffset.value}px)`,
         },
   )
   const columnStyle = computed(() => ({
-    ...(noTransition.value ? { transition: "none" } : {}),
+    ...(noTransition.value
+      ? { transition: "none" }
+      : settleDuration.value !== null
+        ? { transition: `transform ${settleDuration.value}ms cubic-bezier(0.22, 1, 0.36, 1)` }
+        : {}),
     ...baseColumnStyle.value,
   }))
 
@@ -248,10 +364,14 @@ export function usePagedMode(d: {
   onBeforeUnmount(() => {
     resizeObserver?.disconnect()
     if (resizeTimer) clearTimeout(resizeTimer)
+    if (settleTimer) clearTimeout(settleTimer)
+    finishPageAnims()
   })
 
   return {
     pager, columns, pageClip, pageSeg, page, pageCount, pageLoading, pageMetrics, pageStarts,
     clipStyle, columnStyle, openPage, measurePages, remeasure, onResize, updatePagePos, nextPage, prevPage,
+    setDragOffset, settleSlide, turnPageInstant, pageTransformFor, clipHeightFor,
+    snapshotFull, createChapterHint, createCurlSession, registerPageAnim, finishPageAnims,
   }
 }
