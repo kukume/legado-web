@@ -66,6 +66,10 @@ export function usePagedMode(d: {
     dragOffset.value = px
   }
 
+  function clampPage(p: number) {
+    return Math.max(0, Math.min(pageCount.value - 1, p))
+  }
+
   /** 跟手平移松手后，以自定义 ease-out 时长过渡到新页或回弹到原位 */
   function settleSlide(targetDeltaPage: -1 | 0 | 1, duration: number) {
     if (settleTimer) {
@@ -78,7 +82,7 @@ export function usePagedMode(d: {
     settleDuration.value = duration
     dragOffset.value = 0
     if (targetDeltaPage !== 0) {
-      page.value += targetDeltaPage
+      page.value = clampPage(page.value + targetDeltaPage)
       updatePagePos()
     }
     settleTimer = setTimeout(() => {
@@ -212,7 +216,7 @@ export function usePagedMode(d: {
     noTransition.value = true
     dragOffset.value = 0
     settleDuration.value = null
-    page.value += dir === "next" ? 1 : -1
+    page.value = clampPage(page.value + (dir === "next" ? 1 : -1))
     updatePagePos()
     await nextTick()
     void columns.value?.offsetWidth
@@ -318,7 +322,17 @@ export function usePagedMode(d: {
     ...baseColumnStyle.value,
   }))
 
+  /**
+   * 滑动松手后，页码要等动画结束才提交。先结束动画并等页面更新，再判断是否到了章节边界，
+   * 否则会按旧页码判断而翻到不存在的页
+   */
+  async function settlePending() {
+    finishPageAnims()
+    await nextTick()
+  }
+
   async function nextPage() {
+    await settlePending()
     if (page.value < pageCount.value - 1) {
       await turnPage("next")
     } else if (d.curIndex.value < d.chapters.value.length - 1) {
@@ -329,6 +343,7 @@ export function usePagedMode(d: {
   }
 
   async function prevPage() {
+    await settlePending()
     if (page.value > 0) {
       await turnPage("prev")
     } else if (d.curIndex.value > 0) {

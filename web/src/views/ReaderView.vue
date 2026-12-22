@@ -1233,7 +1233,7 @@ function onChanged(nb: Book) {
     ref="readerEl"
     class="reader"
     :style="cssVars"
-    :class="[`mode-${mode}`, { comic: isComic }]"
+    :class="[`mode-${mode}`, { comic: isComic, zoomed: pageSwipe.zoomed.value }]"
     @click.self="isPaged && onTap($event)"
     @wheel.self.passive="onWheel"
   >
@@ -1527,11 +1527,11 @@ function onChanged(nb: Book) {
 }
 
 .reader.mode-page {
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .reader.mode-vpage {
-  touch-action: pan-x;
+  touch-action: pan-x pinch-zoom;
 }
 
 .center {
@@ -1622,14 +1622,16 @@ function onChanged(nb: Book) {
   box-shadow: 0 0 24px rgba(0, 0, 0, 0.08);
   transition: background 0.2s;
   /* 左右翻页时交由 JS 处理水平跟手滑动，防止移动端浏览器手势吞掉 touchmove */
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .pager.vertical {
-  touch-action: pan-x;
+  touch-action: pan-x pinch-zoom;
 }
 
-.pager.selecting {
+.pager.selecting,
+.reader.zoomed,
+.reader.zoomed .pager {
   touch-action: auto;
 }
 

@@ -1,4 +1,4 @@
-import { onBeforeUnmount, watch, type ComputedRef, type Ref } from 'vue'
+import { onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import type { Chapter } from '@/api/types'
 import type { PageAnim } from '@/stores/reader'
@@ -277,6 +277,8 @@ export function usePageSwipe(d: {
     const axis = d.isVertical.value ? 'translateY' : 'translateX'
     const remaining = commit ? Math.max(0, sheetDist - Math.abs(offset)) : Math.abs(offset)
     const duration = calcDuration(kind === 'curl' ? 320 : 240, remaining, sheetDist)
+    const fromPage = d.page.value
+    const fromIndex = d.curIndex.value
 
     let done = false
     let committed = false
@@ -290,7 +292,8 @@ export function usePageSwipe(d: {
       if (timer) clearTimeout(timer)
       unregister()
       cancelAnim()
-      if (commit && !committed) {
+      // 动画期间页码已被改到别处（跳转标注、朗读跟随、重新分页等）时以那边为准，不再翻页
+      if (commit && !committed && d.page.value === fromPage && d.curIndex.value === fromIndex) {
         committed = true
         if (sync) {
           // 被下一次操作打断时立即提交页码，避免丢翻页
@@ -417,6 +420,15 @@ export function usePageSwipe(d: {
     settleOverlay(ov, shouldTurn && canInChapter, dir, offset)
   }
 
+  /** 页面被双指放大时，单指用来移动画面，不翻页 */
+  const zoomed = ref(false)
+  const viewport = window.visualViewport
+  function updateZoomed() {
+    zoomed.value = (viewport?.scale ?? 1) > 1.01
+  }
+  updateZoomed()
+  viewport?.addEventListener('resize', updateZoomed)
+
   function onTouchStart(e: TouchEvent) {
     if (!d.isPaged.value || d.pageLoading.value) return
     if (e.touches.length !== 1) {
@@ -424,7 +436,7 @@ export function usePageSwipe(d: {
       else resetGesture()
       return
     }
-    if (d.hasBlockingState()) return
+    if (zoomed.value || d.hasBlockingState()) return
     const target = e.target as HTMLElement | null
     if (!target) return
     // 仅响应正文容器和纸张外留白区域的触摸，忽略菜单、抽屉、弹窗等浮层
@@ -514,19 +526,20 @@ export function usePageSwipe(d: {
     el.removeEventListener('touchcancel', onTouchCancel)
   }
 
-  watch(d.readerEl, (el, old) => {
-    if (old) unbind(old)
+  // 只在翻页模式下监听：touchmove 不是 passive 的，在滚动模式下会让浏览器每次滚动都先等脚本处理
+  watch(() => (d.isPaged.value ? d.readerEl.value : null), (el, old) => {
+    if (old) {
+      abort()
+      unbind(old)
+    }
     if (el) bind(el)
   }, { immediate: true })
-
-  watch(d.isPaged, (paged) => {
-    if (!paged) abort()
-  })
 
   onBeforeUnmount(() => {
     abort()
     if (d.readerEl.value) unbind(d.readerEl.value)
+    viewport?.removeEventListener('resize', updateZoomed)
   })
 
-  return { wasRecentlySwiped, abort }
+  return { wasRecentlySwiped, zoomed, abort }
 }
