@@ -23,7 +23,7 @@
 
 ## 评论数量有，点开没有内容
 
-检查 `detailListRule` 和 `detailContentRule`，两个都要写。`detailContentRule` 在 App 里取不到内容、在这里正常时，看[评论内容和图片](评论内容和图片#把表情代码换成图片)末尾的说明。
+检查 `detailListRule` 和 `detailContentRule`，两个都要写。`detailContentRule` 在 App 里取不到内容、在这里正常时，看[评论内容和图片](Comment-Content#把表情代码换成图片)末尾的说明。
 
 ## 表情显示得很大，或者图片显示得很小
 
@@ -31,7 +31,7 @@
 
 ## 提示“已阻止访问内网地址”
 
-见[内网地址](与-App-的差异#内网地址)。
+见[内网地址](Differences#内网地址)。
 
 ## 怎么调试
 
