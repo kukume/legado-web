@@ -1,6 +1,6 @@
 services:
   legado-web:
-    build: .
+    image: kukume/legado-web:latest
     ports:
       - "8955:8080"
     volumes:
