@@ -18,7 +18,11 @@ COPY settings.gradle.kts build.gradle.kts gradle.properties ./
 COPY gradle/libs.versions.toml ./gradle/
 COPY server ./server
 COPY --from=web /web/dist ./server/src/main/resources/static
-RUN gradle :server:buildFatJar --no-daemon -q
+# 下载依赖偶尔会因为网络问题失败：最多试 3 次，已经下载好的不会重新下载
+RUN for i in 1 2 3; do \
+        gradle :server:buildFatJar --no-daemon -q --stacktrace && exit 0; \
+        echo "构建失败（第 $i 次）"; sleep 10; \
+    done; exit 1
 
 # ---------- 运行 ----------
 FROM eclipse-temurin:25-jre
