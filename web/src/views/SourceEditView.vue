@@ -153,6 +153,7 @@ const groupsDef: { name: string; tab: string; obj?: string; fields: Field[] }[] 
       { key: 'content', label: t('正文') },
       { key: 'title', label: t('章节名') },
       { key: 'nextContentUrl', label: t('正文下一页') },
+      { key: 'authorSay', label: t('作家说'), multiline: true, hint: t('作者在章末写的话，返回文字或 JSON，没有时返回空') },
       { key: 'webJs', label: 'WebView js', multiline: true },
       { key: 'sourceRegex', label: t('资源正则') },
       { key: 'replaceRegex', label: t('替换规则'), multiline: true },

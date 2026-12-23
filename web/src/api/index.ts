@@ -21,6 +21,14 @@ export const authApi = {
   me: () => http.get<Me>('/api/auth/me'),
   changePassword: (oldPassword: string, newPassword: string) =>
     http.post<AuthResult>('/api/auth/password', { oldPassword, newPassword }),
+  /** 忘记密码：给账号绑定的邮箱发验证码；账号不存在时也一样返回 */
+  requestReset: (account: string, captchaToken?: string) =>
+    http.post<{ ticket: string }>('/api/auth/reset/code', { account, captchaToken }),
+  resetPassword: (ticket: string, code: string, newPassword: string) =>
+    http.post<AuthResult>('/api/auth/reset', { ticket, code, newPassword }),
+  requestBindEmail: (email: string, password: string) => http.post<{ ticket: string }>('/api/auth/email/code', { email, password }),
+  bindEmail: (ticket: string, code: string) => http.post<User>('/api/auth/email', { ticket, code }),
+  unbindEmail: (password: string) => http.post<User>('/api/auth/email/unbind', { password }),
 }
 
 export const inviteApi = {
@@ -53,6 +61,9 @@ export const adminApi = {
   saveSettings: (s: Record<string, string>) => http.put<Record<string, string>>('/api/admin/settings', s),
   /** 测试浏览器调试地址，返回浏览器版本 */
   testBrowser: (cdp: string) => http.post<{ browser: string; userAgent: string }>('/api/admin/browser/test', { cdp }),
+  /** 用表单里的设置发一封测试邮件；密码为占位符时用已保存的 */
+  testMail: (data: { host: string; port: string; security: string; username: string; password: string; from: string; to: string }) =>
+    http.post('/api/admin/mail/test', data),
   /** 测试 Z-Library 代理连通性（空表示直连）；失败时抛出带原因的错误 */
   testZlibProxy: (proxy: string) => http.post('/api/zlib/test-proxy', { proxy }),
   /** 测试 AI 接口，返回模型的回答；密钥为占位符时用已保存的 */
@@ -307,7 +318,7 @@ export const shelfApi = {
     http.postBlob<Book>(`/api/shelf/${id}/local/cover`, image),
 }
 
-/** 书源原生段评（ruleReview）：para 为段落序号（从 1 开始，-1 为本章说） */
+/** 书源原生段评（ruleReview）：para 为段落序号（从 1 开始，-1 为标题旁的评论，-2 为章末的评论，-3 为作家说的评论） */
 export interface ReviewSummary {
   counts: Record<string, number>
   keys: Record<string, string>

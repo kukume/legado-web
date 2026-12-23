@@ -15,6 +15,7 @@ import io.legado.app.help.source.getBookType
 import io.legado.app.help.source.exploreInfoMap
 import io.legado.app.help.source.SuppressSourceNavigation
 import io.legado.app.model.Debug
+import io.legado.app.model.SourceErrors
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 import io.legado.app.model.analyzeRule.AnalyzeUrl
@@ -299,14 +300,16 @@ object WebBook {
                     }
                 }
                 checkRedirect(bookSource, res)
-                BookChapterList.analyzeChapterList(
-                    bookSource = bookSource,
-                    book = book,
-                    baseUrl = book.tocUrl,
-                    redirectUrl = res.url,
-                    body = res.body,
-                    isFromBookInfo = isFromBookInfo
-                )
+                SourceErrors.explain(res) {
+                    BookChapterList.analyzeChapterList(
+                        bookSource = bookSource,
+                        book = book,
+                        baseUrl = book.tocUrl,
+                        redirectUrl = res.url,
+                        body = res.body,
+                        isFromBookInfo = isFromBookInfo
+                    )
+                }
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()
@@ -407,16 +410,18 @@ object WebBook {
                 }
             }
             checkRedirect(bookSource, res)
-            BookContent.analyzeContent(
-                bookSource = bookSource,
-                book = book,
-                bookChapter = bookChapter,
-                baseUrl = bookChapter.getAbsoluteURL(),
-                redirectUrl = res.url,
-                body = res.body,
-                nextChapterUrl = nextChapterUrl,
-                needSave = false
-            )
+            SourceErrors.explain(res) {
+                BookContent.analyzeContent(
+                    bookSource = bookSource,
+                    book = book,
+                    bookChapter = bookChapter,
+                    baseUrl = bookChapter.getAbsoluteURL(),
+                    redirectUrl = res.url,
+                    body = res.body,
+                    nextChapterUrl = nextChapterUrl,
+                    needSave = false
+                )
+            }
         }
         if (saveToken != null) {
             val saved = BookHelp.saveContent(

@@ -14,6 +14,8 @@ export interface User {
   localBookQuotaMb?: number | null
   /** 本地书籍已用空间（只在管理员的用户列表里有） */
   localBookUsedBytes?: number | null
+  /** 绑定的邮箱，用来重置密码 */
+  email?: string | null
 }
 
 export interface Me {
@@ -23,6 +25,8 @@ export interface Me {
   zlibEnabled: boolean
   /** 是否开启了 AI 章节梗概、前情提要 */
   aiEnabled: boolean
+  /** 管理员是否开启了邮件（可以绑定邮箱） */
+  mailEnabled: boolean
 }
 
 /** 上传 zip 压缩包时的结果：解压后导入的书和跳过的文件 */
@@ -85,6 +89,8 @@ export interface PublicConfig {
   hasUsers: boolean
   /** 登录、注册需要的人机验证；null 表示不需要 */
   captcha: { provider: 'cap'; endpoint: string } | null
+  /** 是否可以用邮箱重置密码 */
+  passwordReset: boolean
 }
 
 export interface Invite {
@@ -241,6 +247,15 @@ export interface Chapter {
   cached: boolean
 }
 
+/** 作家说：作者在章末写的话（书源 ruleContent.authorSay），text 里可以有 <img> 小图 */
+export interface AuthorSay {
+  text?: string | null
+  name?: string | null
+  avatar?: string | null
+  time?: string | null
+  img?: string | null
+}
+
 export interface ChapterContent {
   index: number
   title: string
@@ -251,6 +266,7 @@ export interface ChapterContent {
   video?: boolean
   /** 分页正文的后续页面获取失败，内容不完整 */
   incomplete?: boolean
+  authorSay?: AuthorSay | null
 }
 
 export interface BookGroup {
@@ -315,7 +331,8 @@ export interface ExploreKind {
 export interface Subscription {
   id: number
   name: string
-  url: string
+  /** 只有订阅的主人和管理员能看到 */
+  url: string | null
   isPublic: boolean
   autoUpdate: boolean
   lastUpdateAt: number

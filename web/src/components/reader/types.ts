@@ -1,3 +1,4 @@
+import type { AuthorSay } from '@/api/types'
 import type { Paragraph } from '@/utils/content'
 
 /** 待保存的书签（选中文字后点“书签”） */
@@ -14,6 +15,7 @@ export interface Segment {
   index: number
   title: string
   paras: Paragraph[]
+  authorSay?: AuthorSay | null
   error?: string
   loading?: boolean
 }

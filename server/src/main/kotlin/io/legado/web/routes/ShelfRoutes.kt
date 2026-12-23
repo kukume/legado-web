@@ -127,7 +127,7 @@ fun Route.shelfRoutes(
                 if (req.bookUrl.isBlank()) throw io.legado.web.auth.BadRequestException("缺少书籍地址")
                 val cover = searchService.sourceCover(call.user, req.sourceId, req.bookUrl, shelfService.bookName(call.user, id))
                     ?: throw io.legado.web.auth.BadRequestException("没有在书源里找到这本书的封面")
-                call.respond(shelfService.setCustomCover(call.user, id, cover))
+                call.respond(shelfService.setCustomCover(call.user, id, cover, req.sourceId))
             }
             delete("/{id}") {
                 shelfService.delete(call.user, call.longParam("id"))

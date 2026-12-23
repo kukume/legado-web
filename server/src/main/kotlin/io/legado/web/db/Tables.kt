@@ -17,6 +17,8 @@ object Users : LongIdTable("users") {
     val canAddSource = bool("can_add_source").default(false)
     /** 单独设置的本地书籍总空间（MB），为空时使用系统设置里的默认值 */
     val localBookQuotaMb = integer("local_book_quota_mb").nullable()
+    /** 绑定并验证过的邮箱（小写），用来重置密码；一个邮箱只能绑定一个账号 */
+    val email = varchar("email", 254).nullable().uniqueIndex()
 }
 
 object InviteCodes : LongIdTable("invite_codes") {
@@ -142,6 +144,11 @@ object Books : LongIdTable("books") {
     val order = integer("sort_order").default(0)
     val variable = text("variable").nullable()
     val readConfig = text("read_config").nullable()
+    /**
+     * 网址、目录或正文来自用户自己的书源（或备份）：里面的脚本是用户能随意写的。
+     * 自己的书源删掉后，同地址的公共书源会接手这本书，这时不能执行这些脚本
+     */
+    val fromOwnSource = bool("from_own_source").default(false)
     val createdAt = long("created_at")
 
     init {
@@ -169,6 +176,8 @@ object ChapterContents : Table("chapter_contents") {
     val index = integer("chapter_index")
     val chapterUrl = text("chapter_url")
     val content = text("content")
+    /** 作家说（[io.legado.app.data.entities.AuthorSay] 的 JSON） */
+    val authorSay = text("author_say").nullable()
     val updatedAt = long("updated_at")
     override val primaryKey = PrimaryKey(bookId, index)
 }

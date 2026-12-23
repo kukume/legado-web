@@ -39,6 +39,9 @@ dependencies {
     implementation(libs.brotli.dec)
     implementation(libs.quick.transfer.core)
 
+    // 发送邮件（SMTP）
+    implementation(libs.angus.mail)
+
     implementation(libs.logback.classic)
 
     testImplementation(kotlin("test"))

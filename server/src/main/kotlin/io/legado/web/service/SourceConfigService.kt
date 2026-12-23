@@ -272,8 +272,8 @@ class SourceConfigService(private val sourceService: SourceService) {
      */
     /**
      * 前端传回的按钮脚本只能是书源里本来就有的（服务器交给过这个用户的，见 [ScriptUrls]），
-     * 否则没有“添加书源”权限的用户就能借公共书源执行自己写的 js。
-     * 记录没有时（比如服务器重启过）按书源重新生成一次按钮再核对。书源的主人和能添加书源的用户不检查
+     * 否则用户就能借公共书源执行自己写的 js（脚本能读到书源的全部内容）。
+     * 记录没有时（比如服务器重启过）按书源重新生成一次按钮再核对。书源的主人和管理员不检查
      */
     private suspend fun requireSourceAction(
         user: UserPrincipal,
@@ -281,7 +281,7 @@ class SourceConfigService(private val sourceService: SourceService) {
         action: String,
         known: suspend () -> List<String?>,
     ) {
-        if (stored.ownerId == user.id || sourceService.canAddSource(user)) return
+        if (stored.readableBy(user)) return
         if (ScriptUrls.isActionRemembered(user.id, stored.id, action)) return
         val list = runCatching { known() }.getOrDefault(emptyList())
         ScriptUrls.rememberActions(user.id, stored.id, list)
@@ -331,7 +331,7 @@ class SourceConfigService(private val sourceService: SourceService) {
      * 段评、本章说等通过 java.showBrowser 打开的网页会推送到页面以底部弹窗显示。
      */
     suspend fun clickImage(user: UserPrincipal, source: BookSource, book: Book, chapter: BookChapter, src: String): ActionResult {
-        sourceService.requireTrustedUrls(user, src)
+        sourceService.requireTrustedUrls(user, sourceService.findByUrl(user, source.bookSourceUrl), src)
         val matcher = AnalyzeUrl.paramPattern.matcher(src)
         if (!matcher.find()) return ActionResult(false, "该图片没有点击操作", null)
         val urlNoOption = src.substring(0, matcher.start())
@@ -464,7 +464,8 @@ class SourceConfigService(private val sourceService: SourceService) {
     // ---------------- 发现页 ----------------
 
     suspend fun exploreKinds(user: UserPrincipal, sourceId: Long, refresh: Boolean): ExploreKindsResult {
-        val src = sourceService.get(user, sourceId).source
+        val stored = sourceService.get(user, sourceId)
+        val src = stored.source
         return runEngine(user.id, 60_000) {
             if (refresh) src.clearExploreKindsCache()
             val infoMap = src.exploreInfoMap()
@@ -472,7 +473,7 @@ class SourceConfigService(private val sourceService: SourceService) {
             val views = kinds.map { k -> k.toView(src, infoMap) }
             // 与 App 一致：toggle/select 没有值时写入默认值
             if (infoMap.needSave) infoMap.saveNow()
-            ScriptUrls.remember(user.id, views.map { it.url })
+            ScriptUrls.remember(user.id, views.map { it.url }, stored.readableBy(user))
             ScriptUrls.rememberActions(user.id, sourceId, views.map { it.action })
             ExploreKindsResult(views, infoMap.get().toMap())
         }

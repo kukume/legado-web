@@ -8,7 +8,7 @@
  *
  * 所有记录都带 userId，同一浏览器切换账号时数据互不影响。
  */
-import type { Book, Chapter } from '@/api/types'
+import type { AuthorSay, Book, Chapter } from '@/api/types'
 import { t } from '@/i18n'
 
 const DB_NAME = 'legado-offline'
@@ -28,6 +28,7 @@ export interface OfflineContent {
   index: number
   title: string
   content: string
+  authorSay?: AuthorSay | null
   size: number
 }
 
@@ -150,8 +151,8 @@ export async function getOfflineContent(bookId: number, index: number): Promise<
   return promisify((await store('contents')).get([uid(), bookId, index]))
 }
 
-export async function putOfflineContent(bookId: number, index: number, title: string, content: string) {
-  const rec: OfflineContent = { userId: uid(), bookId, index, title, content, size: content.length * 2 }
+export async function putOfflineContent(bookId: number, index: number, title: string, content: string, authorSay?: AuthorSay | null) {
+  const rec: OfflineContent = { userId: uid(), bookId, index, title, content, authorSay, size: content.length * 2 }
   await promisify((await store('contents', 'readwrite')).put(rec))
 }
 

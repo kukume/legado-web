@@ -31,7 +31,7 @@ class LoginGuard(private val settings: SettingService) {
 
     private fun ipKey(call: ApplicationCall) = "ip:" + clientIp(call)
 
-    private fun clientIp(call: ApplicationCall): String {
+    fun clientIp(call: ApplicationCall): String {
         val header = settings.get(SettingService.CLIENT_IP_HEADER)
         // X-Forwarded-For 取最后一个：前面的可能是客户端自己写的，最后一个由离服务最近的反代加上。
         // 同名请求头可能有多行，也取最后一行

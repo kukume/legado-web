@@ -3,6 +3,8 @@ import { NButton, NSpin } from 'naive-ui'
 import type { ContentImage } from '@/utils/content'
 import { pdfPageOf } from '@/utils/pdf'
 import PdfPage from './PdfPage.vue'
+import AuthorSayCard from './AuthorSayCard.vue'
+import { reviewPlainText } from '@/utils/reviewContent'
 import type { Segment } from './types'
 import { t } from '@/i18n'
 import { h, type FunctionalComponent, type PropType } from 'vue'
@@ -33,6 +35,9 @@ const props = defineProps<{
   reviewCount: (index: number, pn: number) => number
   fmtReview: (n: number) => string
   imgSrc: (src: string) => string
+  bookId: number
+  /** 书籍作者（作家说没有名字时显示） */
+  author?: string
   /** 滚动模式：图片懒加载、加载失败时显示“换源” */
   scrollMode?: boolean
   /** PDF 本地书：正文里的 pdfpage:N 由浏览器渲染 */
@@ -57,9 +62,11 @@ function partMarks(i: number, parts: InlinePart[], j: number): Mark[] | undefine
 }
 
 defineEmits<{
-  /** 打开段评（pn 为 -1 时是本章说） */
+  /** 打开评论（pn 为 -1 时是标题旁的，-2 是章末的，-3 是作家说的） */
   review: [pn: number, text?: string]
   imgTap: [e: MouseEvent, img: ContentImage]
+  /** 点击作家说里的图片，放大查看 */
+  viewImage: [url: string]
   /** 段落图片加载完成（翻页模式重新分页） */
   imgLoad: []
   reload: []
@@ -68,7 +75,7 @@ defineEmits<{
 </script>
 
 <template>
-  <h2 class="chapter-title"><hl-text :text="seg.title" :hl="hl" title /><span v-if="reviewCount(seg.index, -1)" class="review-badge title" @click.stop="$emit('review', -1)">{{ t('本章说 {0}', [fmtReview(reviewCount(seg.index, -1))]) }}</span></h2>
+  <h2 class="chapter-title"><hl-text :text="seg.title" :hl="hl" title /><span v-if="reviewCount(seg.index, -1)" class="review-badge title" @click.stop="$emit('review', -1)">{{ fmtReview(reviewCount(seg.index, -1)) }}</span></h2>
   <div v-if="seg.loading" class="center small-pad"><n-spin size="small" /></div>
   <div v-else-if="seg.error" class="error">
     <p>{{ t('加载失败：{0}', [seg.error]) }}</p>
@@ -93,6 +100,21 @@ defineEmits<{
       @load="$emit('imgLoad')"
       @click="$emit('imgTap', $event, p.img)"
     />
+  </template>
+  <template v-if="!seg.loading && !seg.error">
+    <author-say-card
+      v-if="seg.authorSay"
+      :say="seg.authorSay"
+      :book-id="bookId"
+      :author="author"
+      :reviews="reviewCount(seg.index, -3) ? fmtReview(reviewCount(seg.index, -3)) : ''"
+      @review="$emit('review', -3, reviewPlainText(seg.authorSay.text))"
+      @img-load="$emit('imgLoad')"
+      @view-image="$emit('viewImage', $event)"
+    />
+    <div v-if="reviewCount(seg.index, -2)" class="end-reviews">
+      <button @click.stop="$emit('review', -2)">{{ t('本章说 {0}', [fmtReview(reviewCount(seg.index, -2))]) }} ›</button>
+    </div>
   </template>
 </template>
 
@@ -191,6 +213,31 @@ defineEmits<{
   margin-left: 0.6em;
 }
 
+/* 章末的评论入口 */
+.end-reviews {
+  margin: 1.4em 0 0.4em;
+  text-align: center;
+  text-indent: 0;
+  break-inside: avoid;
+}
+
+.end-reviews button {
+  padding: 0.45em 1.4em;
+  border: 0;
+  border-radius: 2em;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8em;
+  line-height: 1.6;
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.end-reviews button:hover {
+  opacity: 1;
+}
+
 /* 段评气泡等与文字排在一起的小图 */
 .inline-img {
   display: inline-block;
@@ -230,5 +277,11 @@ defineEmits<{
   align-items: center;
   flex-wrap: wrap;
   font-size: 15px;
+}
+
+/* 错误原因来自书源，可能很长 */
+.error p {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 </style>

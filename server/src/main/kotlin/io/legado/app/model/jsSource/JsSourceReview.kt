@@ -68,7 +68,7 @@ internal object JsSourceReview {
             val item = element as? JsonObject ?: return@forEach
             val paragraphIndex = item.optInt("paraIndex") ?: return@forEach
             val count = item.optInt("count") ?: 0
-            if ((paragraphIndex == -1 || paragraphIndex > 0) && count > 0) {
+            if (paragraphIndex >= -3 && paragraphIndex != 0 && count > 0) {
                 counts[paragraphIndex] = count
                 keys[paragraphIndex] = item.optString("paraData") ?: paragraphIndex.toString()
             }
@@ -164,7 +164,7 @@ internal object JsSourceReview {
     ): ReviewRuleParser.DetailItem? {
         val rawContent = item.optContent("content")?.takeIf { it.isNotBlank() } ?: return null
         val protocol = ReviewRuleParser.parseContentProtocol(rawContent, baseUrl)
-        val content = protocol?.text ?: if (protocol == null) rawContent else ""
+        val content = ReviewRuleParser.absoluteInlineImages(protocol?.text ?: if (protocol == null) rawContent else "", baseUrl)
         return ReviewRuleParser.DetailItem(
             id = item.optString("id"),
             avatar = item.optString("avatar")?.let { NetworkUtils.getAbsoluteURL(baseUrl, it) },

@@ -126,6 +126,7 @@ fun Application.module() {
     }
     val captchaService = io.legado.web.service.CaptchaService(settingService, appSettings.captchaDisabled)
     val userService = UserService(settingService)
+    val mailService = io.legado.web.service.MailService(settingService)
     val jwtService = JwtService(appSettings)
     val sourceService = SourceService(settingService, userService)
     val replaceService = ReplaceRuleService()
@@ -236,6 +237,7 @@ fun Application.module() {
                 is JsonSyntaxException -> HttpStatusCode.BadRequest to "JSON 格式错误"
                 is TimeoutCancellationException -> HttpStatusCode.GatewayTimeout to "书源响应超时"
                 is NoStackTraceException -> HttpStatusCode.BadGateway to cause.message
+                is com.script.ScriptException -> HttpStatusCode.BadGateway to io.legado.app.model.SourceErrors.scriptMessage(cause)
                 is java.io.IOException -> HttpStatusCode.BadGateway to "网络错误: ${cause.message}"
                 else -> {
                     log.warn("请求处理失败 {}: {}", call.request.path(), cause.toString(), cause)
@@ -277,7 +279,7 @@ fun Application.module() {
     configureSecurity(jwtService, userService)
 
     routing {
-        authRoutes(userService, jwtService, settingService, captchaService, updateService, localBookService, aiService, userDataService)
+        authRoutes(userService, jwtService, settingService, captchaService, updateService, localBookService, aiService, userDataService, mailService)
         longCallRoutes()
         sourceRoutes(sourceService, configService, searchService, subscriptionService, io.legado.web.service.SourceCheckService(sourceService, settingService))
         shelfRoutes(shelfService, searchService, replaceService, proxyService, configService, reviewService, localBookService)

@@ -7,6 +7,7 @@ import { ChevronForward, LogoGithub } from '@vicons/ionicons5'
 import { useUpdateStore } from '@/stores/update'
 import { useNavBars } from '@/composables/useNavBars'
 import ApiKeyManager from '@/components/ApiKeyManager.vue'
+import EmailBinding from '@/components/EmailBinding.vue'
 import HelpTip from '@/components/HelpTip.vue'
 import OfflineManager from '@/components/OfflineManager.vue'
 import BackupManager from '@/components/BackupManager.vue'
@@ -174,6 +175,10 @@ function logout() {
     <n-card size="small" class="block">
       <template #header>{{ t('备份与恢复') }}<help-tip>{{ t('备份文件与阅读 App 通用') }}</help-tip></template>
       <backup-manager />
+    </n-card>
+
+    <n-card v-if="auth.me?.mailEnabled || auth.user?.email" :title="t('邮箱')" size="small" class="block">
+      <email-binding />
     </n-card>
 
     <n-card :title="t('修改密码')" size="small" class="block">

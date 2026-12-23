@@ -83,7 +83,7 @@ class SearchService(
                             }
                             val time = System.currentTimeMillis() - start
                             if (books.isNotEmpty()) {
-                                events.send(SearchEvent.Result(books.map { it.toItem(user.id, stored.id, time) }))
+                                events.send(SearchEvent.Result(books.map { it.toItem(user, stored, time) }))
                             }
                             if (stored.ownerId == user.id) sourceService.updateRespondTime(stored.id, time)
                         } catch (e: CancellationException) {
@@ -109,7 +109,7 @@ class SearchService(
         }
     }
 
-    private fun SearchBook.toItem(userId: Long, sourceId: Long, time: Long) = SearchResultItem(
+    private fun SearchBook.toItem(user: UserPrincipal, stored: StoredSource, time: Long) = SearchResultItem(
         name = name,
         author = author,
         kind = kind,
@@ -120,14 +120,14 @@ class SearchService(
         bookUrl = bookUrl,
         origin = origin,
         originName = originName,
-        sourceId = sourceId,
+        sourceId = stored.id,
         type = type,
         tocUrl = tocUrl,
         variable = variable,
         respondTime = time,
     ).also {
-        ScriptUrls.remember(userId, bookUrl, tocUrl, coverUrl)
-        if (!coverUrl.isNullOrBlank()) rememberCover(userId, sourceId, bookUrl, coverUrl!!)
+        ScriptUrls.remember(user.id, bookUrl, tocUrl, coverUrl, own = stored.readableBy(user))
+        if (!coverUrl.isNullOrBlank()) rememberCover(user.id, stored.id, bookUrl, coverUrl!!)
     }
 
     // 最近搜索结果里的封面：(用户, 书源, bookUrl) → coverUrl。换封面时按书源 + bookUrl 取回，
@@ -166,7 +166,7 @@ class SearchService(
         val books = runEngine(user.id, searchTimeout) {
             WebBook.searchBookAwait(stored.source, key, page)
         }
-        return books.map { it.toItem(user.id, stored.id, System.currentTimeMillis() - start) }
+        return books.map { it.toItem(user, stored, System.currentTimeMillis() - start) }
     }
 
     /**
@@ -174,7 +174,7 @@ class SearchService(
      */
     suspend fun explore(user: UserPrincipal, sourceId: Long, url: String, page: Int): ExploreResult {
         val stored = sourceService.get(user, sourceId)
-        sourceService.requireTrustedUrls(user, url)
+        sourceService.requireTrustedUrls(user, stored, url)
         val start = System.currentTimeMillis()
         val ctx = io.legado.app.help.engine.EngineContext(user.id)
         val books = try {
@@ -187,7 +187,7 @@ class SearchService(
             emptyList()
         }
         return ExploreResult(
-            books = books.map { it.toItem(user.id, stored.id, System.currentTimeMillis() - start) },
+            books = books.map { it.toItem(user, stored, System.currentTimeMillis() - start) },
             messages = ctx.messages.toList(),
             openUrls = ctx.openUrls.distinct(),
         )

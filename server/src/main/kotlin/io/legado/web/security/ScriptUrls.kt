@@ -1,6 +1,7 @@
 package io.legado.web.security
 
 import io.legado.app.constant.AppPattern
+import io.legado.app.model.analyzeRule.OptionInjection
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -14,23 +15,31 @@ object ScriptUrls {
 
     private const val MAX_PER_USER = 20_000
 
-    private val optionScript = Regex("""[{,]\s*['"]?(js|bodyJs|click)['"]?\s*:""", RegexOption.IGNORE_CASE)
+    /**
+     * 网址参数里出现 js / bodyJs / click 这几个词就算带脚本，不要求写法规范：引擎用宽松模式解析参数，
+     * 冒号写成等号、中间夹注释、用 \u006a 转义都能生效。误判没有影响：书源返回的网址会被记下来
+     */
+    private val optionScript = Regex("""(?<![\w$])(js|bodyJs|click)(?![\w$])""", RegexOption.IGNORE_CASE)
 
     fun hasScript(url: String?): Boolean {
         if (url.isNullOrEmpty()) return false
         if (url.contains("{{") && url.contains("}}")) return true
         if (AppPattern.JS_PATTERN.matcher(url).find()) return true
         val option = url.indexOf('{')
-        return option >= 0 && optionScript.containsMatchIn(url.substring(option))
+        return option >= 0 && optionScript.containsMatchIn(OptionInjection.unescape(url.substring(option)))
     }
 
-    private val trusted = ConcurrentHashMap<Long, MutableSet<String>>()
+    /** (用户, 是否来自他自己的书源) -> 网址 */
+    private val trusted = ConcurrentHashMap<Pair<Long, Boolean>, MutableSet<String>>()
 
-    /** 记下服务器交给用户的网址（只记带脚本的） */
-    fun remember(userId: Long, urls: Iterable<String?>) {
+    /**
+     * 记下服务器交给用户的网址（只记带脚本的）。
+     * [own] 表示来自用户自己的书源：里面的脚本是用户能随意写的，不能拿去给公共书源执行
+     */
+    fun remember(userId: Long, urls: Iterable<String?>, own: Boolean = false) {
         val list = urls.filter { hasScript(it) }
         if (list.isEmpty()) return
-        val set = trusted.computeIfAbsent(userId) {
+        val set = trusted.computeIfAbsent(userId to own) {
             java.util.Collections.newSetFromMap(object : LinkedHashMap<String, Boolean>() {
                 override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > MAX_PER_USER
             })
@@ -38,10 +47,14 @@ object ScriptUrls {
         synchronized(set) { list.forEach { set.add(it!!) } }
     }
 
-    fun remember(userId: Long, vararg urls: String?) = remember(userId, urls.asIterable())
+    fun remember(userId: Long, vararg urls: String?, own: Boolean = false) = remember(userId, urls.asIterable(), own)
 
-    fun isRemembered(userId: Long, url: String): Boolean {
-        val set = trusted[userId] ?: return false
+    /** [own] 为 true 时（给用户自己的书源用）两种来源的都算，为 false 时只算公共书源返回的 */
+    fun isRemembered(userId: Long, url: String, own: Boolean = false): Boolean =
+        contains(userId to false, url) || (own && contains(userId to true, url))
+
+    private fun contains(key: Pair<Long, Boolean>, url: String): Boolean {
+        val set = trusted[key] ?: return false
         return synchronized(set) { url in set }
     }
 
@@ -70,12 +83,12 @@ object ScriptUrls {
     private val imgSrc = Regex("""<img[^>]*?\ssrc\s*=\s*(["'])(.*?)\1""", RegexOption.IGNORE_CASE)
 
     /** 正文里的图片地址（前端会拿它请求图片代理） */
-    fun rememberContentImages(userId: Long, content: String?) {
+    fun rememberContentImages(userId: Long, content: String?, own: Boolean = false) {
         if (content.isNullOrEmpty() || !content.contains("<img", true)) return
         // 前端拿到的是浏览器解码后的地址：原文和解码后的都记下
         remember(userId, imgSrc.findAll(content).flatMap { m ->
             val raw = m.groupValues[2]
             sequenceOf(raw, raw.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
-        }.asIterable())
+        }.asIterable(), own)
     }
 }

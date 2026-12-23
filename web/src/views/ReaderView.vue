@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NConfigProvider, NIcon, NInput, NModal, NSpace, NSpin, darkTheme, useDialog, useMessage, type GlobalThemeOverrides } from 'naive-ui'
 import { isLight } from '@/utils/color'
 import { ChevronBackOutline, ChevronForwardOutline } from '@vicons/ionicons5'
-import { searchApi, shelfApi, toOpenRequest, type AiKind } from '@/api'
+import { prefsApi, searchApi, shelfApi, toOpenRequest, type AiKind } from '@/api'
 import QuickReplaceModal from '@/components/QuickReplaceModal.vue'
 import DictModal from '@/components/DictModal.vue'
 import ReadAloudPanel from '@/components/ReadAloudPanel.vue'
@@ -199,7 +199,7 @@ async function loadSegment(index: number, refresh = false): Promise<Segment> {
       const pages = paras.flatMap((p) => (p.type === 'img' ? [pdfPageOf(p.img.display)] : [])).filter((n): n is number => n !== null)
       await primePages(bookId.value, pages)
     } else loadReviewSummary(index)
-    return { index, title: c.title || ch?.title || '', paras }
+    return { index, title: c.title || ch?.title || '', paras, authorSay: c.authorSay }
   } catch (e: any) {
     if (!isNetworkError(e)) autoChangeSource()
     return { index, title: ch?.title || '', paras: [], error: e.message }
@@ -504,6 +504,28 @@ async function setProcessing(key: "reSegment" | "removeSameTitle" | "useReplaceR
   } catch (e: any) {
     message.error(e.message)
   }
+}
+
+/** 简繁转换（服务器返回正文和目录时转换，对所有书生效）：0 关闭、1 繁体转简体、2 简体转繁体 */
+const chineseType = ref(0)
+prefsApi.get<number>('chineseConverterType').then((v) => (chineseType.value = Number(v) || 0)).catch(() => {})
+
+async function setChinese(type: number) {
+  const old = chineseType.value
+  chineseType.value = type
+  try {
+    await prefsApi.set('chineseConverterType', type)
+  } catch (e: any) {
+    chineseType.value = old
+    message.error(e.message)
+    return
+  }
+  const id = bookId.value
+  const list = await shelfApi.chapters(id).catch(() => null)
+  if (id !== bookId.value) return
+  if (list?.length) chapters.value = list
+  resetContent()
+  await goChapter(curIndex.value, curPos.value)
 }
 
 /** 从选中处开始朗读 */
@@ -1072,7 +1094,12 @@ function onImgTap(e: MouseEvent, index: number, img: ContentImage) {
   }
   if (isComic.value || img.style === 'text' || selection.show) return
   e.stopPropagation()
-  viewerSrc.value = imgSrc(img.display)
+  openViewer(imgSrc(img.display))
+}
+
+/** 放大查看图片（正文插图、评论和作家说里的图片） */
+function openViewer(url: string) {
+  viewerSrc.value = url
   showViewer.value = true
 }
 
@@ -1249,12 +1276,15 @@ function onChanged(nb: Book) {
               :review-count="reviewCount"
               :fmt-review="fmtReview"
               :img-src="imgSrc"
+              :book-id="bookId"
+              :author="book?.author"
               :pdf-book-id="isPdf ? bookId : undefined"
               :hl="hl"
               :marks="marks.marksFor(seg.index, seg.paras)"
               scroll-mode
               @review="(pn: number, text?: string) => openReview(seg.index, pn, text)"
               @img-tap="(e: MouseEvent, img: ContentImage) => onImgTap(e, seg.index, img)"
+              @view-image="openViewer"
               @reload="reloadChapter"
               @change-source="showChange = true"
             />
@@ -1286,11 +1316,14 @@ function onChanged(nb: Book) {
               :review-count="reviewCount"
               :fmt-review="fmtReview"
               :img-src="imgSrc"
+              :book-id="bookId"
+              :author="book?.author"
               :pdf-book-id="isPdf ? bookId : undefined"
               :hl="hl"
               :marks="marks.marksFor(pageSeg.index, pageSeg.paras)"
               @review="(pn: number, text?: string) => openReview(pageSeg!.index, pn, text)"
               @img-tap="(e: MouseEvent, img: ContentImage) => onImgTap(e, pageSeg!.index, img)"
+              @view-image="openViewer"
               @img-load="measurePages"
               @reload="reloadChapter"
             />
@@ -1359,7 +1392,9 @@ function onChanged(nb: Book) {
       :auto-running="autoRead.running.value"
       :auto-label="autoLabel"
       :processing="processing"
+      :chinese="chineseType"
       @process="setProcessing"
+      @chinese="setChinese"
       @start-auto="startAutoRead"
       @stop-auto="stopAutoRead"
       @keys="showKeys = true"
@@ -1414,7 +1449,7 @@ function onChanged(nb: Book) {
 
     <n-config-provider abstract :theme="readerUiTheme" :theme-overrides="readerUiOverrides">
       <review-drawer
-        v-if="reviewTarget"
+        @view-image="openViewer"
         v-model:show="reviewOpen"
         :book-id="bookId"
         :chapter-index="reviewTarget.chapterIndex"

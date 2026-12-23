@@ -64,6 +64,10 @@ data class BookChapter(
     @Transient
     var titleMD5: String? = null
 
+    /** 获取正文时一并得到的作家说，由调用方和正文一起保存 */
+    @Transient
+    var authorSay: AuthorSay? = null
+
     override fun putVariable(key: String, value: String?): Boolean {
         if (super.putVariable(key, value)) {
             variable = GSON.toJson(variableMap)

@@ -5,7 +5,7 @@ import { AddOutline, Close, DownloadOutline, RemoveOutline, ScanOutline } from '
 import { t } from '@/i18n'
 
 /**
- * 正文图片查看：全屏显示，滚轮 / 双指缩放、双击放大还原、拖动平移，可以保存图片。
+ * 图片查看（正文插图、评论里的图片）：全屏显示，滚轮 / 双指缩放、双击放大还原、拖动平移，可以保存图片。
  * Esc 或点空白处关闭
  */
 const props = defineProps<{ src: string }>()

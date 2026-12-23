@@ -16,6 +16,8 @@ defineProps<{
   autoLabel: string
   /** 本书的正文处理（漫画、PDF 等没有文字的书为 null） */
   processing: { reSegment: boolean; removeSameTitle: boolean; useReplaceRule: boolean } | null
+  /** 简繁转换：0 关闭、1 繁体转简体、2 简体转繁体（对所有书生效） */
+  chinese: number
 }>()
 const show = defineModel<boolean>('show', { default: false })
 defineEmits<{
@@ -25,6 +27,7 @@ defineEmits<{
   newTheme: []
   editTheme: [theme: CustomTheme]
   process: [key: 'reSegment' | 'removeSameTitle' | 'useReplaceRule', value: boolean]
+  chinese: [type: number]
 }>()
 
 const readerStore = useReaderStore()
@@ -36,6 +39,12 @@ const triggerOptions = computed(() => [
   { value: 'dblclick', label: t('双击') },
   { value: 'longpress', label: t('长按 / 右键') },
   { value: 'off', label: t('关闭') },
+])
+
+const chineseOptions = computed(() => [
+  { value: 0, label: t('关闭') },
+  { value: 1, label: t('繁体转简体') },
+  { value: 2, label: t('简体转繁体') },
 ])
 
 /** 系统切换深浅色模式时怎么处理正文主题（见 useThemeFollow） */
@@ -137,12 +146,12 @@ function removeFont(f: UserFont) {
             <button v-if="customThemes.length < 10" class="theme-btn theme-add" :title="t('自定义主题')" @click="$emit('newTheme')">{{ t('＋ 自定义') }}</button>
           </div>
         </div>
-        <div class="set-row">
+        <div class="set-row wrap">
           <label>{{ t('日夜主题跟随系统') }}</label>
           <n-select size="small" style="width: 120px" :value="cfg.followSystem ?? 'ask'" :options="followOptions"
             @update:value="(v: 'ask' | 'auto' | 'off') => (cfg.followSystem = v)" />
         </div>
-        <div class="set-row">
+        <div class="set-row wrap">
           <label>{{ t('翻页方式') }}</label>
           <span v-if="isComic" class="muted-r small">{{ t('漫画和 PDF 固定为上下滚动') }}</span>
           <n-radio-group v-else v-model:value="cfg.mode" size="small">
@@ -151,14 +160,14 @@ function removeFont(f: UserFont) {
             <n-radio-button value="vpage">{{ t('上下翻页') }}</n-radio-button>
           </n-radio-group>
         </div>
-        <div v-if="cfg.mode === 'page' && !isComic" class="set-row">
+        <div v-if="cfg.mode === 'page' && !isComic" class="set-row wrap">
           <label>{{ t('双页显示') }}</label>
           <n-radio-group :value="cfg.doublePage ?? 'auto'" size="small" @update:value="(v: 'auto' | 'off') => (cfg.doublePage = v)">
             <n-radio-button value="auto">{{ t('宽屏时双页') }}</n-radio-button>
             <n-radio-button value="off">{{ t('始终单页') }}</n-radio-button>
           </n-radio-group>
         </div>
-        <div v-if="isPaged" class="set-row">
+        <div v-if="isPaged" class="set-row wrap">
           <label>{{ t('翻页动画') }}</label>
           <n-radio-group :value="pageAnim" size="small" @update:value="(v: PageAnim) => (cfg.pageAnim = v)">
             <n-radio-button value="slide">{{ t('平移') }}</n-radio-button>
@@ -168,7 +177,7 @@ function removeFont(f: UserFont) {
             <n-radio-button value="none">{{ t('无') }}</n-radio-button>
           </n-radio-group>
         </div>
-        <div class="set-row">
+        <div class="set-row wrap">
           <label>{{ t('字体') }}</label>
           <n-select v-model:value="cfg.fontFamily" :options="fontOptions" size="small" style="width: 160px" />
           <n-button size="small" :loading="uploading" @click="fontInput?.click()">{{ t('上传字体') }}</n-button>
@@ -208,14 +217,14 @@ function removeFont(f: UserFont) {
           <label>{{ t('页宽 {0}', [cfg.width]) }}</label>
           <n-slider v-model:value="cfg.width" :min="400" :max="1400" :step="10" />
         </div>
-        <div class="set-row">
+        <div class="set-row wrap">
           <label>{{ t('首行缩进') }}</label>
           <n-switch v-model:value="cfg.indent" />
           <label style="margin-left: 24px">{{ t('点击任意位置都向后翻') }}</label>
           <n-switch v-model:value="cfg.tapNextOnLeft" />
         </div>
         <template v-if="!isComic">
-          <div class="set-row">
+          <div class="set-row wrap">
             <label>{{ t('标题') }}</label>
             <n-radio-group :value="cfg.titleAlign ?? 'left'" size="small" @update:value="(v: 'left' | 'center' | 'hidden') => (cfg.titleAlign = v)">
               <n-radio-button value="left">{{ t('居左') }}</n-radio-button>
@@ -239,6 +248,10 @@ function removeFont(f: UserFont) {
           </template>
         </template>
         <template v-if="processing">
+          <div class="set-row wrap">
+            <label>{{ t('简繁转换') }}</label>
+            <n-select size="small" style="width: 130px" :value="chinese" :options="chineseOptions" @update:value="(v: number) => $emit('chinese', v)" />
+          </div>
           <div class="set-row">
             <label>{{ t('替换净化') }}</label>
             <n-switch :value="processing.useReplaceRule" @update:value="(v: boolean) => $emit('process', 'useReplaceRule', v)" />
@@ -247,7 +260,7 @@ function removeFont(f: UserFont) {
             <label>{{ t('高亮规则') }}</label>
             <n-switch :value="cfg.highlight !== false" @update:value="(v: boolean) => (cfg.highlight = v)" />
           </div>
-          <div class="set-row">
+          <div class="set-row wrap">
             <label>{{ t('标注操作唤起方式') }}</label>
             <n-select size="small" style="width: 120px" :value="cfg.highlightTrigger ?? 'click'" :options="triggerOptions"
               @update:value="(v: 'click' | 'dblclick' | 'longpress' | 'off') => (cfg.highlightTrigger = v)" />
@@ -291,6 +304,18 @@ function removeFont(f: UserFont) {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+/* 一行放不下时换到下一行，不要撑出横向滚动条 */
+.set-row.wrap {
+  flex-wrap: wrap;
+}
+
+/* 手机上选项按钮收窄一些，尽量和标题排在同一行 */
+@media (max-width: 520px) {
+  .set-row :deep(.n-radio-button) {
+    padding: 0 6px;
+  }
 }
 
 .set-row > label {

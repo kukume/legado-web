@@ -20,7 +20,8 @@ data class ContentRule(
     /**  监听到事件后执行的回调js代码  **/
     var callBackJs: String? = null,
     var contentBatch: String? = null,  //批量正文规则，支持JS
-    var maxBatchSize: Int? = null      //最大批量数量，默认null表示不支持批量
+    var maxBatchSize: Int? = null,     //最大批量数量，默认null表示不支持批量
+    var authorSay: String? = null      //作家说（本项目扩展，App 会忽略），见 AuthorSay
 ) {
 
     override fun toString(): String = buildString {
@@ -32,6 +33,7 @@ data class ContentRule(
         if (contentBatch != null || maxBatchSize != null) {
             append(", contentBatch=$contentBatch, maxBatchSize=$maxBatchSize")
         }
+        if (authorSay != null) append(", authorSay=$authorSay")
         append(')')
     }
 

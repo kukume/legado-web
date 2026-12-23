@@ -578,6 +578,7 @@ class BackupService(
                         it[canUpdate] = b.canUpdate
                         it[order] = b.order
                         it[variable] = b.variable
+                        it[fromOwnSource] = canScript
                     }
                     s.booksAdded++
                 } else {
@@ -595,6 +596,7 @@ class BackupService(
                         }
                         if (!b.customCoverUrl.isNullOrBlank() && b.customCoverUrl!!.startsWith("http")) {
                             it[customCoverUrl] = b.customCoverUrl
+                            if (ScriptUrls.hasScript(b.customCoverUrl)) it[fromOwnSource] = true
                         }
                         if (!b.customIntro.isNullOrBlank()) it[customIntro] = b.customIntro
                     }

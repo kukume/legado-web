@@ -1,6 +1,7 @@
 package io.legado.app.model.webBook
 
 import io.legado.app.constant.AppPattern
+import io.legado.app.data.entities.AuthorSay
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
@@ -18,6 +19,7 @@ import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setChapter
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setNextChapterUrl
 import io.legado.app.model.analyzeRule.AnalyzeUrl
+import io.legado.app.model.jsSource.JsSourceEngine
 import io.legado.app.utils.HtmlFormatter
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.mapAsync
@@ -43,6 +45,19 @@ object BookContent {
     const val INCOMPLETE_NOTICE = "【本章后续页面获取失败，内容不完整，可点击刷新重试】"
 
     fun isIncomplete(content: String) = content.endsWith(INCOMPLETE_NOTICE)
+
+    /**
+     * 作家说规则的结果。规则直接取到对象时（如 $.authorSay、@js: 返回对象），getString 得到的是
+     * {text=...} 或 [object Object]，这时重新取出对象转成 JSON
+     */
+    private suspend fun authorSayString(rule: AnalyzeRule, ruleStr: String): String? {
+        val str = rule.getString(ruleStr, unescape = false)
+        val s = str.trim()
+        if (s != "[object Object]" && !(s.startsWith("{") && s.endsWith("}"))) return str
+        if (AuthorSay.isJsonObject(s)) return str
+        val obj = rule.getElement(ruleStr)
+        return if (obj is Map<*, *>) JsSourceEngine.normalizeJsResult(obj, currentCoroutineContext()) else str
+    }
 
     /**
      * 获取正文的后续页面，失败（请求出错、返回空内容或非 2xx/3xx 状态码，如被限流）时重试一次，仍失败返回 null
@@ -106,6 +121,8 @@ object BookContent {
             book, baseUrl, redirectUrl, body, contentRule, bookChapter, bookSource, mNextChapterUrl
         )
         contentList.add(contentData.first)
+        /** 分页正文的最后一页（网址、内容）：作家说可能在第一页，也可能在最后一页 */
+        var lastPage: Pair<String, String>? = null
         var incomplete = false
         if (contentData.second.size == 1) {
             val webJs = contentRule.webJs
@@ -122,6 +139,7 @@ object BookContent {
                     break
                 }
                 res.body?.let { nextBody ->
+                    lastPage = res.url to nextBody
                     contentData = analyzeContent(
                         book, nextUrl, res.url, nextBody, contentRule,
                         bookChapter, bookSource, mNextChapterUrl,
@@ -142,7 +160,7 @@ object BookContent {
                 }
             }.mapAsync(AppConfig.threadCount) { urlStr ->
                 val res = fetchNextPage(bookSource, book, urlStr) ?: return@mapAsync null
-                analyzeContent(
+                (res.url to res.body!!) to analyzeContent(
                     book, urlStr, res.url, res.body!!, contentRule,
                     bookChapter, bookSource, mNextChapterUrl,
                     getNextPageUrl = false,
@@ -152,7 +170,10 @@ object BookContent {
                 currentCoroutineContext().ensureActive()
                 // 中间某页失败时，后面的页面接不上，只保留失败之前的部分
                 if (it == null) incomplete = true
-                else if (!incomplete) contentList.add(it)
+                else if (!incomplete) {
+                    lastPage = it.first
+                    contentList.add(it.second)
+                }
             }
         }
         val subContentRule = contentRule.subContent
@@ -224,6 +245,25 @@ object BookContent {
                 bookChapter.title = title
                 bookChapter.titleMD5 = null
             }
+        }
+        val authorSayRule = contentRule.authorSay
+        if (!authorSayRule.isNullOrBlank()) {
+            // 出错不影响正文
+            suspend fun parse(rule: AnalyzeRule, url: String) = try {
+                AuthorSay.parse(authorSayString(rule, authorSayRule), url)
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Debug.log(bookSource.bookSourceUrl, "获取作家说出错, ${e.localizedMessage}")
+                null
+            }
+            bookChapter.authorSay = parse(analyzeRule, redirectUrl) ?: lastPage?.let { (url, pageBody) ->
+                val rule = AnalyzeRule(book, bookSource).setCoroutineContext(currentCoroutineContext()).setChapter(bookChapter)
+                rule.setContent(pageBody, url)
+                rule.setRedirectUrl(url)
+                parse(rule, url)
+            }
+            Debug.log(bookSource.bookSourceUrl, "┌获取作家说")
+            Debug.log(bookSource.bookSourceUrl, "└${bookChapter.authorSay?.let { it.text ?: it.img } ?: ""}")
         }
         Debug.log(bookSource.bookSourceUrl, "┌获取章节名称")
         Debug.log(bookSource.bookSourceUrl, "└${bookChapter.title}")

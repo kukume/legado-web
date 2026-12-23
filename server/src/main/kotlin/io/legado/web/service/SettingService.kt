@@ -78,9 +78,20 @@ class SettingService {
         const val AI_MODEL = "aiModel"
         /** 普通用户每天可以生成的次数，0 表示不限制 */
         const val AI_DAILY_LIMIT = "aiDailyLimit"
+        /** 是否开启邮件：用户可以绑定邮箱、自行重置密码（见 MailService） */
+        const val SMTP_ENABLED = "smtpEnabled"
+        const val SMTP_HOST = "smtpHost"
+        const val SMTP_PORT = "smtpPort"
+        /** ssl / starttls / none */
+        const val SMTP_SECURITY = "smtpSecurity"
+        const val SMTP_USERNAME = "smtpUsername"
+        /** 加密保存，接口返回时打码 */
+        const val SMTP_PASSWORD = "smtpPassword"
+        /** 发件人地址，留空时用 SMTP 用户名 */
+        const val SMTP_FROM = "smtpFrom"
         /** 读取设置时密钥的占位符；保存时收到它表示“不修改” */
         const val SECRET_MASK = "********"
-        private val secretKeys = setOf(CAP_SECRET, AI_API_KEY)
+        private val secretKeys = setOf(CAP_SECRET, AI_API_KEY, SMTP_PASSWORD)
 
         val defaults = mapOf(
             REGISTRATION_MODE to "invite",
@@ -113,6 +124,13 @@ class SettingService {
             AI_API_KEY to "",
             AI_MODEL to "",
             AI_DAILY_LIMIT to "30",
+            SMTP_ENABLED to "false",
+            SMTP_HOST to "",
+            SMTP_PORT to "465",
+            SMTP_SECURITY to "ssl",
+            SMTP_USERNAME to "",
+            SMTP_PASSWORD to "",
+            SMTP_FROM to "",
         )
     }
 
@@ -142,7 +160,21 @@ class SettingService {
 
     suspend fun update(values: Map<String, String>) {
         val allowed = values.filter { (k, v) -> k in defaults && !(k in secretKeys && v == SECRET_MASK) }
-            .mapValues { (k, v) -> if (k == AI_API_KEY && v.isNotBlank()) AiService.encryptKey(v.trim()) else v }
+            .mapValues { (k, v) ->
+                when {
+                    v.isBlank() -> v
+                    k == AI_API_KEY -> AiService.encryptKey(v.trim())
+                    k == SMTP_PASSWORD -> MailService.encryptPassword(v)
+                    else -> v
+                }
+            }
+        MailService.checkSettings(allowed[SMTP_HOST], allowed[SMTP_PORT], allowed[SMTP_SECURITY], allowed[SMTP_FROM])
+        // 开启邮件时必须填完整，否则用户能看到“忘记密码”却收不到邮件
+        if (allowed.keys.any { it.startsWith("smtp") } && (allowed[SMTP_ENABLED] ?: get(SMTP_ENABLED)) == "true") {
+            if ((allowed[SMTP_HOST] ?: get(SMTP_HOST)).isBlank()) throw io.legado.web.auth.BadRequestException("请填写 SMTP 服务器")
+            val from = (allowed[SMTP_FROM] ?: get(SMTP_FROM)).ifBlank { allowed[SMTP_USERNAME] ?: get(SMTP_USERNAME) }
+            if ('@' !in from) throw io.legado.web.auth.BadRequestException("请填写发件人地址")
+        }
         allowed[CAP_ENDPOINT]?.trim()?.takeIf { it.isNotEmpty() }?.let {
             if (!it.startsWith("http://") && !it.startsWith("https://")) {
                 throw io.legado.web.auth.BadRequestException("Cap 实例地址需要以 http:// 或 https:// 开头")

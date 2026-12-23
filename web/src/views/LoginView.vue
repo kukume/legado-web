@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NForm, NFormItem, NInput, NTabs, NTab, NAlert, useMessage } from 'naive-ui'
 import { useAuthStore } from '@/stores/auth'
 import CapCaptcha from '@/components/CapCaptcha.vue'
+import PasswordReset from '@/components/PasswordReset.vue'
+import { getPendingReset } from '@/utils/pendingReset'
 import { LOCALES, locale, setLocale, t } from '@/i18n'
 
 const auth = useAuthStore()
@@ -21,6 +23,8 @@ const canRegister = computed(() => firstUser.value || mode.value !== 'closed')
 const needInvite = computed(() => !firstUser.value && mode.value === 'invite')
 const captcha = computed(() => auth.config?.captcha ?? null)
 const captchaToken = ref('')
+/** 正在重置密码（忘记密码）；获取验证码后网页重新加载时接着进行 */
+const resetting = ref(!!getPendingReset())
 /** 读不到服务器配置时不显示表单：不知道是不是第一个用户、要不要邀请码 */
 const configError = ref('')
 const configLoading = ref(false)
@@ -46,6 +50,10 @@ async function loadConfig() {
 
 onMounted(loadConfig)
 
+function enter() {
+  router.replace((route.query.redirect as string) || '/')
+}
+
 async function submit() {
   if (!form.username || !form.password) return message.warning(t('请输入用户名和密码'))
   if (captcha.value && !captchaToken.value) return message.warning(t('请先完成人机验证'))
@@ -61,8 +69,7 @@ async function submit() {
       await auth.register(form.username, form.password, form.inviteCode || undefined, captchaToken.value || undefined)
       message.success(firstUser.value ? t('管理员账号已创建') : t('注册成功'))
     }
-    const redirect = (route.query.redirect as string) || '/'
-    router.replace(redirect)
+    enter()
   } catch (e: any) {
     message.error(e.message)
     // 验证码 token 只能用一次，失败后要重新验证
@@ -89,6 +96,7 @@ async function submit() {
           {{ configLoading ? t('加载中…') : t('重试') }}
         </n-button>
       </template>
+      <password-reset v-else-if="resetting" :captcha="captcha" :initial-account="form.username" @back="resetting = false" @done="enter" />
       <template v-else>
       <n-alert v-if="firstUser" type="info" :bordered="false" style="margin-bottom: 16px">
         {{ t('系统还没有用户，第一个注册的账号将成为管理员。') }}
@@ -127,6 +135,9 @@ async function submit() {
           {{ tab === 'login' ? t('登录') : firstUser ? t('创建管理员') : t('注册') }}
         </n-button>
       </n-form>
+      <div v-if="tab === 'login' && auth.config.passwordReset && !firstUser" class="forgot">
+        <n-button text size="small" @click="resetting = true">{{ t('忘记密码？') }}</n-button>
+      </div>
       <p v-if="!canRegister && tab === 'login'" class="muted hint">{{ t('系统已关闭注册，请联系管理员。') }}</p>
       </template>
       <div class="langs">
@@ -174,6 +185,11 @@ async function submit() {
 .logo p {
   margin: 0;
   font-size: 13px;
+}
+
+.forgot {
+  margin-top: 12px;
+  text-align: center;
 }
 
 .hint {

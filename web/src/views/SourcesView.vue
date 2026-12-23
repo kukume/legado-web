@@ -522,12 +522,12 @@ const statusOptions = [
         <div v-for="s in subs" :key="s.id" class="sub card">
           <div class="sub-main">
             <div>
-              <b>{{ s.name }}</b>
+              <b>{{ s.name || t('公共订阅') }}</b>
               <n-tag v-if="s.isPublic" size="tiny" type="info" :bordered="false" style="margin-left: 6px">{{ t('公共') }}</n-tag>
               <n-tag v-if="s.autoUpdate" size="tiny" :bordered="false" style="margin-left: 6px">{{ t('自动更新') }}</n-tag>
             </div>
-            <div class="muted small ellipsis">{{ s.url }}</div>
-            <div class="muted small">{{ formatTime(s.lastUpdateAt) }} · {{ s.lastResult || t('未同步') }}</div>
+            <div v-if="s.url" class="muted small ellipsis">{{ s.url }}</div>
+            <div class="muted small">{{ formatTime(s.lastUpdateAt) }}<template v-if="s.url"> · {{ s.lastResult || t('未同步') }}</template></div>
           </div>
           <n-space v-if="s.owned || auth.isAdmin">
             <n-button size="small" :loading="refreshingSub === s.id" @click="refreshSub(s)">

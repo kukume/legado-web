@@ -3,18 +3,19 @@
  * 书源原生段评（ruleReview）的评论列表：点击段落后的评论数打开。
  * 配色跟随阅读主题（由阅读页传入），电脑上居中限宽。
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { NButton, NDrawer, NDrawerContent, NIcon, NSkeleton } from 'naive-ui'
-import { ChatbubbleEllipsesOutline, ChevronDown, CloseOutline, ThumbsUpOutline } from '@vicons/ionicons5'
+import { ChatbubbleEllipsesOutline, ChevronDown, ChevronUp, CloseOutline, ThumbsUpOutline } from '@vicons/ionicons5'
 import { reviewApi, type ReviewItem } from '@/api'
 import { proxyImage } from '@/api/http'
 import { compactNumber, t } from '@/i18n'
+import ReviewText from '@/components/ReviewText.vue'
 
 const props = defineProps<{
   show: boolean
   bookId: number
   chapterIndex: number
-  /** 段落序号（-1 为本章说） */
+  /** 段落序号（-1、-2 为本章说，-3 为作家说的评论） */
   para: number
   paraData?: string | null
   total: number
@@ -23,7 +24,11 @@ const props = defineProps<{
   /** 阅读主题配色 */
   theme?: { bg: string; text: string; panel: string }
 }>()
-const emit = defineEmits<{ (e: 'update:show', v: boolean): void }>()
+const emit = defineEmits<{
+  (e: 'update:show', v: boolean): void
+  /** 点击评论里的图片，放大查看 */
+  (e: 'viewImage', url: string): void
+}>()
 
 const items = ref<ReviewItem[]>([])
 const loading = ref(false)
@@ -36,8 +41,40 @@ const expanded = ref(new Set<string>())
 /** 通过回复接口加载的更多回复 */
 const moreReplies = ref(new Map<string, { items: ReviewItem[]; page: number; done: boolean; loading: boolean }>())
 
-const isChapter = computed(() => props.para === -1)
+const isPara = computed(() => props.para > 0)
+const kind = computed(() => (isPara.value ? t('段评') : props.para === -3 ? t('作家说') : t('本章说')))
 const listEl = ref<HTMLElement | null>(null)
+
+/** 段落文字默认显示 3 行，放不下时可以展开 */
+const quoteEl = ref<HTMLElement | null>(null)
+const quoteOpen = ref(false)
+const quoteLong = ref(false)
+
+function measureQuote() {
+  const el = quoteEl.value
+  // 展开时没有截断，量不出来：保留收起时的结果
+  if (el && !quoteOpen.value) quoteLong.value = el.scrollHeight > el.clientHeight + 1
+}
+
+function toggleQuote() {
+  quoteOpen.value = !quoteOpen.value
+  // 展开时可能滚动过：收起后回到段落开头
+  if (quoteEl.value) quoteEl.value.scrollTop = 0
+}
+
+const quoteObserver = new ResizeObserver(measureQuote)
+watch(quoteEl, (el) => {
+  quoteObserver.disconnect()
+  if (el) quoteObserver.observe(el)
+})
+watch(
+  () => props.excerpt,
+  () => {
+    quoteOpen.value = false
+    nextTick(measureQuote)
+  },
+)
+onBeforeUnmount(() => quoteObserver.disconnect())
 
 const vars = computed(() => ({
   '--rv-bg': props.theme?.panel ?? 'var(--n-color)',
@@ -45,6 +82,7 @@ const vars = computed(() => ({
 }))
 
 function reset() {
+  quoteOpen.value = false
   items.value = []
   page.value = 1
   cursor.value = null
@@ -169,10 +207,11 @@ function close() {
 </script>
 
 <template>
+  <!-- 高度用 % 不用 vh：手机浏览器的 vh 不扣除地址栏，弹窗会几乎占满屏幕 -->
   <n-drawer
     :show="show"
     placement="bottom"
-    height="min(80vh, 760px)"
+    height="min(80%, 760px)"
     :auto-focus="false"
     class="review-drawer"
     :style="vars"
@@ -183,13 +222,18 @@ function close() {
         <div class="grip" />
         <header class="top">
           <div class="title">
-            <span class="kind">{{ isChapter ? t('本章说') : t('段评') }}</span>
-            <span v-if="!isChapter" class="chip">{{ t('第 {0} 段', [para]) }}</span>
+            <span class="kind">{{ kind }}</span>
+            <span v-if="isPara" class="chip">{{ t('第 {0} 段', [para]) }}</span>
             <span class="total">{{ t('{0} 条评论', [fmtCount(total)]) }}</span>
           </div>
           <button class="close" :aria-label="t('关闭')" @click="close"><n-icon :component="CloseOutline" size="20" /></button>
         </header>
-        <blockquote v-if="excerpt" class="quote">{{ excerpt }}</blockquote>
+        <blockquote v-if="excerpt" class="quote">
+          <div ref="quoteEl" class="quote-text" :class="{ open: quoteOpen }">{{ excerpt }}</div>
+          <button v-if="quoteLong" class="quote-toggle" :aria-expanded="quoteOpen" @click="toggleQuote">
+            {{ quoteOpen ? t('收起') : t('展开全文') }}<n-icon :component="quoteOpen ? ChevronUp : ChevronDown" />
+          </button>
+        </blockquote>
 
         <div ref="listEl" class="list" @scroll.passive="onScroll">
           <article v-for="(item, i) in items" :key="key(item, i)" class="item">
@@ -207,8 +251,8 @@ function close() {
                 <span class="name">{{ item.name || t('匿名读者') }}</span>
                 <span v-for="b in item.badges" :key="b" class="badge">{{ b }}</span>
               </div>
-              <div class="content">{{ item.content }}</div>
-              <img v-if="item.imageUrl" class="content-img" :src="img(item.imageUrl)" alt="" loading="lazy" />
+              <div v-if="item.content" class="content"><review-text :content="item.content" :book-id="bookId" @view-image="emit('viewImage', $event)" /></div>
+              <img v-if="item.imageUrl" class="content-img" :src="img(item.imageUrl)" alt="" loading="lazy" @click="emit('viewImage', img(item.imageUrl))" />
               <audio v-if="item.audioUrl" class="content-audio" :src="item.audioUrl" controls preload="none" />
               <div class="actions">
                 <span class="time">{{ item.time }}</span>
@@ -224,7 +268,8 @@ function close() {
                     <span class="r-to">{{ t('回复') }}</span><span class="r-name">{{ r.replyToName }}</span>
                   </template>
                   <span class="r-sep">：</span>
-                  <span class="r-content">{{ r.content }}</span>
+                  <span class="r-content"><review-text :content="r.content" :book-id="bookId" @view-image="emit('viewImage', $event)" /></span>
+                  <img v-if="r.imageUrl" class="content-img" :src="img(r.imageUrl)" alt="" loading="lazy" @click="emit('viewImage', img(r.imageUrl))" />
                 </div>
                 <button v-if="hiddenReplyCount(item, i)" class="more-replies" @click="expand(item, i)">
                   {{ t('展开 {0} 条回复', [hiddenReplyCount(item, i)]) }}<n-icon :component="ChevronDown" />
@@ -343,11 +388,25 @@ function close() {
   font-size: 13px;
   line-height: 1.6;
   opacity: 0.8;
+  flex-shrink: 0;
+}
+
+.quote-text {
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  flex-shrink: 0;
+  word-break: break-word;
+}
+
+/* 展开后最多占屏幕的三分之一多，再长就在里面滚动，给评论留出位置 */
+.quote-text.open {
+  display: block;
+  max-height: 35vh;
+  max-height: 35dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .list {
@@ -424,6 +483,7 @@ function close() {
   max-height: 260px;
   margin-top: 4px;
   border-radius: 8px;
+  cursor: zoom-in;
 }
 
 .content-audio {
@@ -480,7 +540,8 @@ function close() {
   word-break: break-word;
 }
 
-.more-replies {
+.more-replies,
+.quote-toggle {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -494,7 +555,8 @@ function close() {
   cursor: pointer;
 }
 
-.more-replies:hover {
+.more-replies:hover,
+.quote-toggle:hover {
   opacity: 0.9;
 }
 

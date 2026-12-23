@@ -1,5 +1,6 @@
 package io.legado.web
 
+import io.legado.web.service.ChineseConvert
 import io.legado.web.service.ReplaceRuleService
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,5 +48,41 @@ class ContentProcessTest {
         val i = service.reSegment(img, "第一章").split('\n')
         assertEquals("<img src=\"/api/shelf/1/local/image?p=a b.jpg\">", i.first())
         assertTrue(i.drop(1).joinToString("").contains("第一段，接着第一段。"), i.toString())
+    }
+
+    /** 换源时按目录里的原名找章节，不能用转换后的 */
+    @Test
+    fun originalTitle() {
+        assertEquals("意外发现", ChineseConvert.originalTitle("意外發現", "意外发现"))
+        assertEquals("意外發現", ChineseConvert.originalTitle("意外发现", "意外發現\n"))
+        assertEquals("意外发现", ChineseConvert.originalTitle("意外发现", "意外发现"))
+        // 目录更新后同一序号是另一章：用进度里的
+        assertEquals("意外發現", ChineseConvert.originalTitle("意外發現", "离开"))
+        assertEquals("意外發現", ChineseConvert.originalTitle("意外發現", null))
+        // 没有保存章节名时用目录里的
+        assertEquals("离开", ChineseConvert.originalTitle(null, "离开"))
+
+        val toc = (0..9).map { io.legado.app.data.entities.BookChapter(title = "别的$it", index = it) }.toMutableList()
+        toc[6] = io.legado.app.data.entities.BookChapter(title = "意外发现", index = 6)
+        val find = { title: String? -> io.legado.app.help.book.BookHelp.getDurChapter(4, title, toc, 10) }
+        assertEquals(6, find(ChineseConvert.originalTitle("意外發現", "意外发现")))
+    }
+
+    @Test
+    fun chineseConvert() {
+        assertEquals(ChineseConvert.OFF, ChineseConvert.parse(null))
+        assertEquals(ChineseConvert.T2S, ChineseConvert.parse("1"))
+        assertEquals(ChineseConvert.S2T, ChineseConvert.parse("2"))
+        assertEquals(ChineseConvert.OFF, ChineseConvert.parse("9"))
+
+        assertEquals("发现这里的头发", ChineseConvert.T2S.convert("發現這裡的頭髮"))
+        assertEquals("發現頭髮", ChineseConvert.S2T.convert("发现头发"))
+        assertEquals("發現头发", ChineseConvert.OFF.convert("發現头发"))
+        // 图片地址和参数不转换
+        val img = """<img src="https://a.test/图/发.png,{'click':'打开()'}">"""
+        assertEquals("發現\n$img\n這裏".length, ChineseConvert.S2T.convert("发现\n$img\n这里").length)
+        assertTrue(ChineseConvert.S2T.convert("发现\n$img\n这里").contains(img))
+        assertEquals(img, ChineseConvert.S2T.convert(img))
+        assertEquals("", ChineseConvert.S2T.convert(""))
     }
 }

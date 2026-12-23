@@ -47,10 +47,10 @@ class ProxyService(
         avatar: Boolean = false,
     ): ProxiedImage {
         if (!url.startsWith("http", true) && !url.isDataUrl()) throw BadRequestException("图片地址无效")
-        sourceService.requireTrustedUrls(user, url)
         val book: Book? = bookId?.let { runCatching { shelfService.engineBook(user, it) }.getOrNull() }
         val stored = sourceId?.let { runCatching { sourceService.get(user, it) }.getOrNull() }
             ?: (origin ?: book?.origin)?.let { sourceService.findByUrl(user, it) }
+        sourceService.requireTrustedUrls(user, stored, url)
         val source = stored?.source
         // 图片地址参数里的 js 会在加载时执行（与 App 相同），但加载图片不应弹出书源网页
         val ctx = io.legado.app.help.engine.EngineContext(user.id).apply { suppressUi = true }

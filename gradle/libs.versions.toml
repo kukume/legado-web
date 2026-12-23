@@ -19,6 +19,7 @@ hutool = "5.8.48"
 commons-text = "1.15.0"
 brotli = "0.1.2"
 quick-transfer = "0.2.18"
+angus-mail = "2.0.5"
 logback = "1.6.10"
 
 [libraries]
@@ -61,6 +62,9 @@ hutool-crypto = { module = "cn.hutool:hutool-crypto", version.ref = "hutool" }
 commons-text = { module = "org.apache.commons:commons-text", version.ref = "commons-text" }
 brotli-dec = { module = "org.brotli:dec", version.ref = "brotli" }
 quick-transfer-core = { module = "com.github.liuyueyi.quick-chinese-transfer:quick-transfer-core", version.ref = "quick-transfer" }
+
+# 发送邮件（绑定邮箱、重置密码）
+angus-mail = { module = "org.eclipse.angus:angus-mail", version.ref = "angus-mail" }
 
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 

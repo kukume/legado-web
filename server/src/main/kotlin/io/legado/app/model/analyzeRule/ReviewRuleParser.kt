@@ -233,7 +233,7 @@ internal object ReviewRuleParser {
             logMissingPath = true,
         )
         val protocol = parseContentProtocol(rawContent, baseUrl)
-        val content = protocol?.text ?: if (protocol == null) rawContent else ""
+        val content = absoluteInlineImages(protocol?.text ?: if (protocol == null) rawContent else "", baseUrl)
         val replies = if (!isReply && rule.reviewQuoteUrl.isNullOrBlank() &&
             !rule.replyListRule.isNullOrBlank()
         ) {
@@ -347,6 +347,18 @@ internal object ReviewRuleParser {
         )
     }
 
+    private val inlineImage = Regex("""(<img\b[^>]*?\ssrc\s*=\s*)(["']?)([^"'\s>]+)\2""", RegexOption.IGNORE_CASE)
+
+    /** 评论文字里可以夹带 <img> 小图（表情）：相对地址补全，前端才能加载 */
+    internal fun absoluteInlineImages(content: String?, baseUrl: String): String? {
+        if (content == null || !content.contains("<img", true)) return content
+        return inlineImage.replace(content) { m ->
+            val (head, quote, src) = m.destructured
+            if (src.startsWith("http", true) || src.startsWith("data:", true)) m.value
+            else head + quote + NetworkUtils.getAbsoluteURL(baseUrl, src) + quote
+        }
+    }
+
     private fun Map<String, Any?>.stringValue(key: String): String? {
         return get(key)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
     }
@@ -406,8 +418,10 @@ internal object ReviewRuleParser {
         return splitBadgeValue(safeRuleString(analyzeRule, value, content, loggedRules)).distinct()
     }
 
+    /** 整条规则就是一个 JSONPath。后面接了 js 或 ## 替换的要按普通规则分段执行（App 目前会取不到值） */
     private fun isJsonPath(rule: String): Boolean =
-        rule.startsWith("$.") || rule.startsWith("$[")
+        (rule.startsWith("$.") || rule.startsWith("$[")) &&
+            !rule.contains("@js:", true) && !rule.contains("<js>", true) && !rule.contains("##")
 
     private fun logRuleError(message: String, rule: String, error: Throwable) {
         AppLog.put("$message: $rule\n${error.localizedMessage}", error)

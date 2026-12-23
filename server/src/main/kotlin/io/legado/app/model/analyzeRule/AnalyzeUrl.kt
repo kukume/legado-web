@@ -14,6 +14,7 @@ import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.CacheManager
+import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.ConcurrentRateLimiter
 import io.legado.app.help.JsExtensions
 import io.legado.app.help.config.AppConfig
@@ -275,6 +276,7 @@ class AnalyzeUrl(
                 useWebView = option.useWebView()
                 webJs = option.getWebJs()
                 bodyJs = option.getBodyJs()
+                if (option.getJs() != null || bodyJs != null) requireNoInjection()
                 option.getTimeout()?.let {
                     readTimeoutMs = it
                     urlTimeoutConfigured = true
@@ -305,6 +307,20 @@ class AnalyzeUrl(
                     urlNoQuery = url.substring(0, pos)
                 }
             }
+        }
+    }
+
+    /** 网址带 js 参数时，确认它不是由用户填写的文字拼进来的，见 [OptionInjection] */
+    private fun requireNoInjection() {
+        val book = ruleData as? Book
+        val texts = sequenceOf(key, speakText, book?.name, book?.author, book?.variable) +
+            extraParams?.values.orEmpty().asSequence() +
+            sequence {
+                yield(source?.getVariable())
+                yield(source?.getLoginInfo())
+            }
+        if (texts.any { OptionInjection.hasScriptKey(it) }) {
+            throw NoStackTraceException("填写的内容里含有脚本参数，已停止请求")
         }
     }
 

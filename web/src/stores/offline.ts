@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive, ref } from 'vue'
 import { authApi, shelfApi } from '@/api'
 import { deviceOffline, isNetworkError, onServerReachable } from '@/api/http'
-import type { Book, Chapter } from '@/api/types'
+import type { AuthorSay, Book, Chapter } from '@/api/types'
 import {
   deleteOfflineBook, getLocalProgress, getOfflineBook, getOfflineFile, listDirtyProgress, listOfflineBooks, markProgressSynced,
   offlineContentIndexes, putLocalProgress, putOfflineBook, putOfflineContent, putOfflineFile, setOfflineUser,
@@ -127,7 +127,7 @@ export const useOfflineStore = defineStore('offline', () => {
             task.failed++
             continue
           }
-          await putOfflineContent(bookId, index, c.title, c.content)
+          await putOfflineContent(bookId, index, c.title, c.content, c.authorSay)
           task.done++
         } catch (e: any) {
           if (isNetworkError(e)) {
@@ -181,8 +181,8 @@ export const useOfflineStore = defineStore('offline', () => {
   }
 
   /** 在线读到的章节：已下载的书顺手存下来 */
-  async function saveContent(bookId: number, index: number, title: string, content: string) {
-    if (bookIds.value.has(bookId)) await putOfflineContent(bookId, index, title, content).catch(() => {})
+  async function saveContent(bookId: number, index: number, title: string, content: string, authorSay?: AuthorSay | null) {
+    if (bookIds.value.has(bookId)) await putOfflineContent(bookId, index, title, content, authorSay).catch(() => {})
   }
 
   // ---------------- 阅读进度 ----------------

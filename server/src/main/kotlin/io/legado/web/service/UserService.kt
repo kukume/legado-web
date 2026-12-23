@@ -14,6 +14,7 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.core.plus
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -35,6 +36,8 @@ data class UserDto(
     val canAddSource: Boolean = false,
     /** 单独设置的本地书籍总空间（MB），为空时使用系统默认值 */
     val localBookQuotaMb: Int? = null,
+    /** 绑定的邮箱，用来重置密码 */
+    val email: String? = null,
 ) {
     @Transient
     var tokenVersion: Int = 0
@@ -75,6 +78,7 @@ class UserService(private val settings: SettingService) {
         invitedBy = this[Users.invitedBy],
         canAddSource = this[Users.canAddSource],
         localBookQuotaMb = this[Users.localBookQuotaMb],
+        email = this[Users.email],
     ).also { it.tokenVersion = this[Users.tokenVersion] }
 
     fun findActive(id: Long): UserDto? {
@@ -212,6 +216,49 @@ class UserService(private val settings: SettingService) {
                 it[tokenVersion] = tokenVersion + 1
             }
         }
+        invalidate(id)
+        return get(id)
+    }
+
+    /** 改邮箱等敏感操作前核对登录密码 */
+    suspend fun verifyPassword(id: Long, password: String) {
+        val hash = dbQuery { Users.selectAll().where { Users.id eq id }.first()[Users.passwordHash] }
+        if (!Passwords.verify(password, hash)) throw BadRequestException("密码错误")
+    }
+
+    fun checkNewPassword(password: String) {
+        if (password.length < 6) throw BadRequestException("密码至少 6 位")
+    }
+
+    /** 按用户名或绑定的邮箱查找（用户名不含 @） */
+    suspend fun findByAccount(account: String): UserDto? = dbQuery {
+        val q = if ('@' in account) Users.email eq account.lowercase() else Users.username eq account
+        Users.selectAll().where { q }.firstOrNull()?.toUser()
+    }
+
+    /** 绑定已经验证过的邮箱；null 表示解除绑定 */
+    suspend fun setEmail(id: Long, email: String?): UserDto {
+        dbQuery {
+            if (email != null && Users.selectAll().where { (Users.email eq email) and (Users.id neq id) }.any()) {
+                throw BadRequestException("这个邮箱已经绑定了其他账号")
+            }
+            Users.update({ Users.id eq id }) { it[Users.email] = email }
+        }
+        invalidate(id)
+        return get(id)
+    }
+
+    /** 用邮件验证码重置密码，所有设备都要重新登录。获取验证码后换绑了邮箱、账号被禁用时不能再用 */
+    suspend fun resetPassword(id: Long, email: String, newPassword: String): UserDto {
+        checkNewPassword(newPassword)
+        val hash = Passwords.hash(newPassword)
+        val n = dbQuery {
+            Users.update({ (Users.id eq id) and (Users.email eq email) and (Users.enabled eq true) }) {
+                it[passwordHash] = hash
+                it[tokenVersion] = tokenVersion + 1
+            }
+        }
+        if (n == 0) throw BadRequestException("验证码已失效，请重新获取")
         invalidate(id)
         return get(id)
     }

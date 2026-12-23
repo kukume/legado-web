@@ -4,7 +4,7 @@ import {
   NAlert, NButton, NDataTable, NIcon, NInput, NInputGroup, NInputNumber, NModal, NRadio, NRadioButton, NRadioGroup,
   NSelect, NSpace, NSwitch, NTabs, NTabPane, useDialog, useMessage, type DataTableColumns,
 } from 'naive-ui'
-import { BookOutline, CloudDownloadOutline, GlobeOutline, HomeOutline, LockClosedOutline, LogoGithub, PeopleOutline, ShieldCheckmarkOutline, SparklesOutline, SpeedometerOutline } from '@vicons/ionicons5'
+import { BookOutline, CloudDownloadOutline, GlobeOutline, HomeOutline, LockClosedOutline, LogoGithub, MailOutline, PeopleOutline, ShieldCheckmarkOutline, SparklesOutline, SpeedometerOutline } from '@vicons/ionicons5'
 import InviteManager from '@/components/InviteManager.vue'
 import HelpTip from '@/components/HelpTip.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -45,6 +45,7 @@ async function loadUsers() {
 const SECRET_MASK = '********'
 const secretSet = ref(false)
 const aiKeySet = ref(false)
+const smtpPasswordSet = ref(false)
 
 /** 加载 / 保存后的设置，用来判断是否有未保存的修改 */
 const savedSettings = ref('{}')
@@ -60,6 +61,7 @@ function applySettings(s: Record<string, string>) {
   savedSettings.value = JSON.stringify(s)
   secretSet.value = s.capSecret === SECRET_MASK
   aiKeySet.value = s.aiApiKey === SECRET_MASK
+  smtpPasswordSet.value = s.smtpPassword === SECRET_MASK
   // 已保存的代理视为已测试通过
   proxyTestedValue.value = (s.zlibProxy ?? '').trim()
 }
@@ -217,6 +219,7 @@ const desktopColumns = computed<DataTableColumns<User>>(() => [
   },
   ...(allUsersCanAddSource.value ? [] : [sourceColumn]),
   ...(localBookEnabled.value ? [quotaColumn] : []),
+  ...(savedSetting('smtpEnabled') === 'true' ? [{ title: t('邮箱'), key: 'email', minWidth: 160, ellipsis: { tooltip: true }, render: (u: User) => u.email || '-' }] : []),
   { title: t('邀请人'), key: 'invitedBy', minWidth: 100, ellipsis: { tooltip: true }, render: (u) => nameOf(u.invitedBy) },
   { title: t('注册时间'), key: 'createdAt', minWidth: 140, render: (u) => formatDate(u.createdAt) },
   {
@@ -239,7 +242,7 @@ const mobileCols = computed(() =>
     selectable: false,
     name: (u) => u.username,
     sub: (u) =>
-      [formatDate(u.createdAt), u.invitedBy ? t('邀请人：{0}', [nameOf(u.invitedBy)]) : '', u.role === 'admin' ? t('管理员') : '']
+      [formatDate(u.createdAt), u.invitedBy ? t('邀请人：{0}', [nameOf(u.invitedBy)]) : '', u.role === 'admin' ? t('管理员') : '', u.email ?? '']
         .filter(Boolean)
         .join(' · '),
     enabled: (u) => u.enabled,
@@ -299,6 +302,49 @@ async function testAi() {
     message.error(e.message)
   } finally {
     testingAi.value = false
+  }
+}
+
+// ---------------- 邮件 ----------------
+
+const smtpSecurityOptions = computed(() => [
+  { label: 'SSL / TLS', value: 'ssl' },
+  { label: 'STARTTLS', value: 'starttls' },
+  { label: t('不加密'), value: 'none' },
+])
+
+/** 换加密方式时端口跟着换成通常的端口；自己填的特殊端口不动 */
+function setSmtpSecurity(v: string) {
+  settings.value.smtpSecurity = v
+  if (['465', '587', '25'].includes(settings.value.smtpPort)) settings.value.smtpPort = { ssl: '465', starttls: '587', none: '25' }[v]!
+}
+
+/** 个人邮箱的限制，按填写的服务器提示 */
+const smtpHint = computed(() => {
+  const host = (settings.value.smtpHost || '').trim().toLowerCase()
+  if (host === 'smtp.gmail.com') return { warn: false, text: t('Gmail 需要先开启两步验证，再生成“应用专用密码”填在这里，不能用登录密码') }
+  if (['smtp-mail.outlook.com', 'smtp.live.com', 'smtp.outlook.com'].includes(host)) return { warn: true, text: t('Outlook 个人邮箱已经不支持用密码发信，请换用其他邮箱') }
+  if (['smtp.qq.com', 'smtp.163.com', 'smtp.126.com'].includes(host)) return { warn: false, text: t('需要在邮箱设置里开启 SMTP，密码填写生成的授权码，不是登录密码') }
+  return null
+})
+
+const testingMail = ref(false)
+const mailTestTo = ref('')
+async function testMail() {
+  const to = mailTestTo.value.trim()
+  if (!to) return message.warning(t('请填写接收测试邮件的邮箱'))
+  const s = settings.value
+  testingMail.value = true
+  try {
+    await adminApi.testMail({
+      host: s.smtpHost || '', port: s.smtpPort || '', security: s.smtpSecurity || '', username: s.smtpUsername || '',
+      password: s.smtpPassword || '', from: s.smtpFrom || '', to,
+    })
+    message.success(t('测试邮件已发送到 {0}', [to]))
+  } catch (e: any) {
+    message.error(e.message, { duration: 8000 })
+  } finally {
+    testingMail.value = false
   }
 }
 
@@ -364,7 +410,7 @@ async function saveSettings() {
           :loading="loading"
           size="small"
           :class="{ 'm-table': isMobile }"
-          :scroll-x="isMobile ? undefined : (allUsersCanAddSource ? 620 : 708) + (localBookEnabled ? 140 : 0)"
+          :scroll-x="isMobile ? undefined : (allUsersCanAddSource ? 620 : 708) + (localBookEnabled ? 140 : 0) + (savedSetting('smtpEnabled') === 'true' ? 160 : 0)"
           :table-layout="isMobile ? 'fixed' : 'auto'"
         />
       </n-tab-pane>
@@ -468,7 +514,6 @@ async function saveSettings() {
               <div class="set-row">
                 <div class="set-text">
                   <div class="set-label">{{ t('客户端 IP 来源') }}</div>
-                  <div class="set-desc">{{ t('用反向代理或 CDN 时选择它设置的请求头，否则所有人会被当成同一个 IP；没有用时必须选“直接连接”，请求头可以伪造') }}</div>
                   <div v-if="!settings.clientIpHeader && settings.detectedIpHeaders" class="set-desc warn">
                     {{ t('当前是通过反向代理访问的，检测到请求头：{0}', [settings.detectedIpHeaders.split(',').join(', ')]) }}
                   </div>
@@ -477,6 +522,69 @@ async function saveSettings() {
                   <n-select v-model:value="settings.clientIpHeader" :options="ipHeaderOptions" size="small" style="width: 170px" />
                 </div>
               </div>
+            </div>
+          </section>
+
+          <section class="set-group">
+            <h3 class="set-group-title"><n-icon :component="MailOutline" />{{ t('邮件') }}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <div class="set-label">{{ t('开启邮件') }}</div>
+                </div>
+                <div class="set-control">
+                  <n-switch :value="settings.smtpEnabled === 'true'" @update:value="(v: boolean) => (settings.smtpEnabled = String(v))" />
+                </div>
+              </div>
+              <template v-if="settings.smtpEnabled === 'true'">
+                <div class="set-row sub stack">
+                  <div class="set-label">{{ t('SMTP 服务器') }}</div>
+                  <n-input v-model:value="settings.smtpHost" class="mono" placeholder="smtp.example.com" />
+                  <div v-if="smtpHint" class="set-desc" :class="{ warn: smtpHint.warn }">{{ smtpHint.text }}</div>
+                </div>
+                <div class="set-row sub">
+                  <div class="set-text">
+                    <div class="set-label">{{ t('加密方式') }}</div>
+                    <div v-if="settings.smtpSecurity === 'none'" class="set-desc warn">{{ t('密码和邮件内容会明文传输，只适合内网的邮件服务器') }}</div>
+                  </div>
+                  <div class="set-control">
+                    <n-select :value="settings.smtpSecurity" :options="smtpSecurityOptions" size="small" style="width: 130px" @update:value="setSmtpSecurity" />
+                  </div>
+                </div>
+                <div class="set-row sub">
+                  <div class="set-text"><div class="set-label">{{ t('端口') }}</div></div>
+                  <div class="set-control">
+                    <n-input-number :value="Number(settings.smtpPort || 465)" :min="1" :max="65535" :precision="0" size="small" class="num" @update:value="(v: number | null) => (settings.smtpPort = String(v ?? 465))" />
+                  </div>
+                </div>
+                <div class="set-row sub stack">
+                  <div class="set-label">{{ t('用户名') }}</div>
+                  <n-input v-model:value="settings.smtpUsername" :placeholder="t('通常是完整的邮箱地址')" :input-props="{ autocomplete: 'off' }" />
+                </div>
+                <div class="set-row sub stack">
+                  <div class="set-label">{{ t('密码') }}</div>
+                  <n-input
+                    v-model:value="settings.smtpPassword"
+                    type="password"
+                    show-password-on="click"
+                    :placeholder="t('密码、授权码或 API Key')"
+                    :input-props="{ autocomplete: 'new-password' }"
+                    @focus="settings.smtpPassword === SECRET_MASK && (settings.smtpPassword = '')"
+                    @blur="!settings.smtpPassword && smtpPasswordSet && (settings.smtpPassword = SECRET_MASK)"
+                  />
+                </div>
+                <div class="set-row sub stack">
+                  <div class="set-label">{{ t('发件人地址') }}</div>
+                  <n-input v-model:value="settings.smtpFrom" :placeholder="t('留空时使用上面的用户名')" :input-props="{ autocomplete: 'off' }" />
+                </div>
+                <div class="set-row sub stack">
+                  <div class="set-label">{{ t('发送测试邮件') }}</div>
+                  <n-input-group>
+                    <n-input v-model:value="mailTestTo" :placeholder="t('接收测试邮件的邮箱')" @keyup.enter="testMail" />
+                    <n-button :loading="testingMail" @click="testMail">{{ t('发送') }}</n-button>
+                  </n-input-group>
+                </div>
+              </template>
             </div>
           </section>
 

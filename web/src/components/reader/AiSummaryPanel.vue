@@ -97,7 +97,7 @@ async function copy() {
   <n-drawer
     :show="show"
     placement="bottom"
-    height="min(70vh, 560px)"
+    height="min(70%, 560px)"
     :auto-focus="false"
     class="ai-drawer"
     :style="vars"

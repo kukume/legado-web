@@ -31,7 +31,7 @@ export function useReaderReviews(opts: {
       .finally(() => loading.delete(index))
   }
 
-  /** 第 index 章第 pn 段的评论数（pn 为 -1 时是本章说） */
+  /** 第 index 章第 pn 段的评论数（pn 为 -1 时在标题旁，-2 时在章末，-3 时属于作家说） */
   function reviewCount(index: number, pn: number): number {
     return summaries.get(index)?.counts[String(pn)] ?? 0
   }
@@ -40,7 +40,14 @@ export function useReaderReviews(opts: {
     return n > 999 && n < 10000 ? '999+' : compactNumber(n)
   }
 
-  const reviewTarget = ref<{ chapterIndex: number; para: number; paraData: string | null; total: number; excerpt: string } | null>(null)
+  // 一开始就有值：段评窗口要随阅读页一起创建（关闭状态），打开时才创建的话第一次没有滑出动画
+  const reviewTarget = ref<{ chapterIndex: number; para: number; paraData: string | null; total: number; excerpt: string }>({
+    chapterIndex: 0,
+    para: 0,
+    paraData: null,
+    total: 0,
+    excerpt: '',
+  })
   const reviewOpen = ref(false)
 
   function openReview(index: number, pn: number, text?: string) {
@@ -50,7 +57,7 @@ export function useReaderReviews(opts: {
       para: pn,
       paraData: s?.keys[String(pn)] ?? null,
       total: reviewCount(index, pn),
-      excerpt: (text ?? '').slice(0, 300),
+      excerpt: text ?? '',
     }
     reviewOpen.value = true
   }

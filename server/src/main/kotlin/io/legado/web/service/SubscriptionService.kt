@@ -20,7 +20,8 @@ import org.slf4j.LoggerFactory
 data class SubscriptionDto(
     val id: Long,
     val name: String,
-    val url: String,
+    /** 订阅链接：打开就能下载到完整的书源，只有订阅的主人和管理员能看到，其他用户为 null */
+    val url: String?,
     val isPublic: Boolean,
     val autoUpdate: Boolean,
     val lastUpdateAt: Long,
@@ -40,14 +41,18 @@ class SubscriptionService(private val sourceService: SourceService) {
             .where { (SourceSubscriptions.ownerId eq user.id) or (SourceSubscriptions.isPublic eq true) }
             .orderBy(SourceSubscriptions.id, SortOrder.ASC)
             .map {
+                val readable = it[SourceSubscriptions.ownerId] == user.id || user.isAdmin
+                val url = it[SourceSubscriptions.url]
                 SubscriptionDto(
                     id = it[SourceSubscriptions.id].value,
-                    name = it[SourceSubscriptions.name],
-                    url = it[SourceSubscriptions.url],
+                    // 没填名称时名称就是链接
+                    name = it[SourceSubscriptions.name].takeIf { n -> readable || !n.contains("://") }.orEmpty(),
+                    url = url.takeIf { readable },
                     isPublic = it[SourceSubscriptions.isPublic],
                     autoUpdate = it[SourceSubscriptions.autoUpdate],
                     lastUpdateAt = it[SourceSubscriptions.lastUpdateAt],
-                    lastResult = it[SourceSubscriptions.lastResult],
+                    // 失败原因里可能有链接的地址
+                    lastResult = it[SourceSubscriptions.lastResult].takeIf { readable },
                     owned = it[SourceSubscriptions.ownerId] == user.id,
                 )
             }

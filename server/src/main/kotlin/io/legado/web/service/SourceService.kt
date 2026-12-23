@@ -22,6 +22,7 @@ import io.legado.web.db.Books
 import io.legado.web.security.ScriptUrls
 import io.legado.web.db.UserSourcePrefs
 import io.legado.web.db.dbQuery
+import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -79,7 +80,10 @@ internal fun resolveImportUrl(raw: String): String {
 }
 
 /** 带数据库 id 的书源 */
-data class StoredSource(val id: Long, val ownerId: Long, val isPublic: Boolean, val source: BookSource)
+data class StoredSource(val id: Long, val ownerId: Long, val isPublic: Boolean, val source: BookSource) {
+    /** 用户能看到内容的书源（自己的；管理员为全部），与编辑、导出的权限一致 */
+    fun readableBy(user: UserPrincipal) = ownerId == user.id || user.isAdmin
+}
 
 /** 导入预览的一条：status 为 new（新增）、update（比已有的新）、exists（已有，不比已有的新） */
 data class ImportPreviewItem(
@@ -102,15 +106,20 @@ class SourceService(
 
     /**
      * 前端传回、要交给引擎的网址（书籍、目录、封面、发现分类、图片）：带脚本的必须是服务器交给过这个用户的，
-     * 或者已经在他的书架里（见 [ScriptUrls]）。能添加书源的用户本来就可以写 js，不检查
+     * 或者已经在他的书架里（见 [ScriptUrls]）。
+     * 脚本会在 [stored] 的环境里执行，能读到这个书源的全部内容：能添加书源的用户只在用自己的书源时不检查，
+     * 用别人的公共书源时与普通用户一样
      */
-    suspend fun requireTrustedUrls(user: UserPrincipal, vararg urls: String?) {
-        val risky = urls.filterNotNull().filter { ScriptUrls.hasScript(it) && !ScriptUrls.isRemembered(user.id, it) }
-        if (risky.isEmpty() || canAddSource(user)) return
+    suspend fun requireTrustedUrls(user: UserPrincipal, stored: StoredSource?, vararg urls: String?) {
+        val own = stored == null || stored.readableBy(user)
+        if (own && canAddSource(user)) return
+        val risky = urls.filterNotNull().filter { ScriptUrls.hasScript(it) && !ScriptUrls.isRemembered(user.id, it, own) }
+        if (risky.isEmpty()) return
         val known = dbQuery {
             risky.all { u ->
                 Books.selectAll().where {
-                    (Books.userId eq user.id) and ((Books.bookUrl eq u) or (Books.tocUrl eq u) or (Books.coverUrl eq u) or (Books.customCoverUrl eq u))
+                    (Books.userId eq user.id) and ((Books.bookUrl eq u) or (Books.tocUrl eq u) or (Books.coverUrl eq u) or (Books.customCoverUrl eq u)) and
+                        (if (own) Op.TRUE else (Books.fromOwnSource eq false))
                 }.limit(1).any()
             }
         }
@@ -207,7 +216,7 @@ class SourceService(
     /** 查看书源内容（编辑、调试）：只有书源的主人和管理员可以，公共书源对其他用户只能使用，不能看内容 */
     suspend fun getEditable(user: UserPrincipal, id: Long): StoredSource {
         val s = get(user, id)
-        if (s.ownerId != user.id && !user.isAdmin) throw ForbiddenException("没有权限查看这个书源")
+        if (!s.readableBy(user)) throw ForbiddenException("没有权限查看这个书源")
         return s
     }
 

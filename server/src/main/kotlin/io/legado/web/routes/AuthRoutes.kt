@@ -1,5 +1,6 @@
 package io.legado.web.routes
 
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
@@ -16,7 +17,10 @@ import io.legado.web.auth.JwtService
 import io.legado.web.auth.LoginGuard
 import io.legado.web.auth.requireAdmin
 import io.legado.web.auth.user
+import io.legado.web.i18n.Messages
 import io.legado.web.service.CaptchaService
+import io.legado.web.service.EmailAccountService
+import io.legado.web.service.MailService
 import io.legado.web.service.SettingService
 import io.legado.web.service.UserDto
 import io.legado.web.service.UserService
@@ -29,6 +33,18 @@ data class RegisterRequest(
     val captchaToken: String? = null,
 )
 data class ChangePasswordRequest(val oldPassword: String = "", val newPassword: String = "")
+/** 忘记密码：account 是用户名或绑定的邮箱 */
+data class ResetCodeRequest(val account: String = "", val captchaToken: String? = null)
+data class ResetPasswordRequest(val ticket: String = "", val code: String = "", val newPassword: String = "")
+data class EmailCodeRequest(val email: String = "", val password: String = "")
+data class BindEmailRequest(val ticket: String = "", val code: String = "")
+data class UnbindEmailRequest(val password: String = "")
+/** 提交验证码时要一起带上的凭据 */
+data class TicketResponse(val ticket: String)
+data class MailTestRequest(
+    val host: String = "", val port: String = "", val security: String = "",
+    val username: String = "", val password: String = "", val from: String = "", val to: String = "",
+)
 data class AuthResponse(val token: String, val user: UserDto)
 data class PublicConfig(
     val siteName: String,
@@ -36,6 +52,8 @@ data class PublicConfig(
     val hasUsers: Boolean,
     /** 登录、注册需要的人机验证；null 表示不需要 */
     val captcha: CaptchaService.PublicCaptcha?,
+    /** 是否可以用邮箱重置密码 */
+    val passwordReset: Boolean,
 )
 data class MeResponse(
     val user: UserDto,
@@ -44,6 +62,8 @@ data class MeResponse(
     val zlibEnabled: Boolean,
     /** 是否开启了 AI 章节梗概、前情提要 */
     val aiEnabled: Boolean,
+    /** 管理员是否开启了邮件（可以绑定邮箱） */
+    val mailEnabled: Boolean,
 )
 data class CreateInviteRequest(val count: Int = 1, val maxUses: Int = 1, val expireDays: Int? = null, val note: String? = null)
 data class UpdateInviteRequest(val disabled: Boolean = false)
@@ -74,7 +94,9 @@ fun Route.authRoutes(
     localBooks: io.legado.web.service.LocalBookService,
     ai: io.legado.web.service.AiService,
     userData: io.legado.web.service.UserDataService,
+    mail: MailService,
 ) {
+    val emailAccounts = EmailAccountService(userService, mail)
     val loginGuard = LoginGuard(settings)
     route("/api/auth") {
         get("/config") {
@@ -84,6 +106,7 @@ fun Route.authRoutes(
                     registrationMode = settings.get(SettingService.REGISTRATION_MODE),
                     hasUsers = userService.hasUsers(),
                     captcha = captcha.publicConfig(),
+                    passwordReset = mail.enabled,
                 )
             )
         }
@@ -112,7 +135,55 @@ fun Route.authRoutes(
             }
             call.respond(AuthResponse(jwt.createToken(u.id, u.username, u.role, u.tokenVersion), u))
         }
+        /** 忘记密码第一步：给账号绑定的邮箱发验证码。账号不存在时也一样返回 */
+        post("/reset/code") {
+            val req = call.receive<ResetCodeRequest>()
+            loginGuard.checkRegister(call)
+            captcha.verify(req.captchaToken)
+            call.respond(TicketResponse(emailAccounts.requestReset(req.account, loginGuard.clientIp(call), Messages.langOf(call))))
+        }
+        /** 第二步：核对验证码，设置新密码，并直接登录 */
+        post("/reset") {
+            val req = call.receive<ResetPasswordRequest>()
+            loginGuard.checkRegister(call)
+            userService.checkNewPassword(req.newPassword)
+            val u = try {
+                emailAccounts.reset(req.ticket, req.code, req.newPassword)
+            } catch (e: BadRequestException) {
+                loginGuard.onRegisterFailure(call)
+                throw e
+            }
+            // 之前输错密码的锁定一并解除
+            loginGuard.onLoginSuccess(call, u.username)
+            call.respond(AuthResponse(jwt.createToken(u.id, u.username, u.role, u.tokenVersion), u))
+        }
         authenticate(AUTH_JWT) {
+            /** 换绑、解绑邮箱要核对登录密码（邮箱可以重置密码），和登录一样限制失败次数 */
+            suspend fun checkPassword(call: ApplicationCall, password: String): UserDto {
+                val u = userService.get(call.user.id)
+                loginGuard.checkLogin(call, u.username)
+                try {
+                    userService.verifyPassword(u.id, password)
+                } catch (e: BadRequestException) {
+                    loginGuard.onLoginFailure(call, u.username)
+                    throw e
+                }
+                loginGuard.onLoginSuccess(call, u.username)
+                return u
+            }
+            post("/email/code") {
+                val req = call.receive<EmailCodeRequest>()
+                val u = checkPassword(call, req.password)
+                call.respond(TicketResponse(emailAccounts.requestBind(u, req.email, Messages.langOf(call))))
+            }
+            post("/email") {
+                val req = call.receive<BindEmailRequest>()
+                call.respond(emailAccounts.bind(call.user.id, req.ticket, req.code))
+            }
+            post("/email/unbind") {
+                val u = checkPassword(call, call.receive<UnbindEmailRequest>().password)
+                call.respond(userService.setEmail(u.id, null))
+            }
             get("/me") {
                 val u = userService.get(call.user.id)
                 call.respond(
@@ -122,6 +193,7 @@ fun Route.authRoutes(
                             settings.getBool(SettingService.ALLOW_USER_SOURCES),
                         zlibEnabled = settings.getBool(SettingService.ZLIB_ENABLED),
                         aiEnabled = ai.enabled,
+                        mailEnabled = mail.enabled,
                     )
                 )
             }
@@ -209,6 +281,13 @@ fun Route.authRoutes(
                 call.requireAdmin()
                 if (updates.buildTime == null) throw io.legado.web.auth.BadRequestException("开发版没有构建时间，无法检查更新")
                 call.respond(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { updates.check() })
+            }
+            /** 用表单里的设置发一封测试邮件 */
+            post("/mail/test") {
+                call.requireAdmin()
+                val r = call.receive<MailTestRequest>()
+                mail.test(r.host, r.port, r.security, r.username, r.password, r.from, r.to, Messages.langOf(call))
+                call.respond(OkResponse())
             }
             /** 测试浏览器调试地址：能连上时返回浏览器版本 */
             post("/browser/test") {

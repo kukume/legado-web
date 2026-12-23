@@ -16,6 +16,27 @@ class ScriptUrlsTest {
         assertTrue(ScriptUrls.hasScript("""http://x/img,{"click":"java.startBrowser('y')"}"""))
     }
 
+    /** 引擎用宽松模式解析参数：不规范的写法也能生效，都要认出来 */
+    @Test
+    fun detectsLooselyWrittenOptions() {
+        assertTrue(ScriptUrls.hasScript("""http://x/s,{"\u006as":"1"}"""))
+        assertTrue(ScriptUrls.hasScript("""http://x/s,{js="1"}"""))
+        assertTrue(ScriptUrls.hasScript("""http://x/s,{'js'/**/:'1'}"""))
+        assertTrue(ScriptUrls.hasScript("""http://x/s,{"a":1;"bodyJs":"1"}"""))
+    }
+
+    /** 自己的书源返回的网址不能拿去给公共书源执行 */
+    @Test
+    fun ownSourceUrlsAreNotTrustedForPublicSources() {
+        val js = "http://x/{{1+1}}"
+        ScriptUrls.remember(900010, js, own = true)
+        assertTrue(ScriptUrls.isRemembered(900010, js, own = true))
+        assertFalse(ScriptUrls.isRemembered(900010, js))
+        ScriptUrls.remember(900011, js)
+        assertTrue(ScriptUrls.isRemembered(900011, js))
+        assertTrue(ScriptUrls.isRemembered(900011, js, own = true))
+    }
+
     @Test
     fun plainUrlsAreNotScript() {
         assertFalse(ScriptUrls.hasScript("http://x/book/123"))

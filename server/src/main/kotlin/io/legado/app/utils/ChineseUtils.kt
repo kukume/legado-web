@@ -5,6 +5,7 @@ import com.github.liuyueyi.quick.transfer.constants.TransType
 
 object ChineseUtils {
 
+    @Volatile
     private var fixed = false
 
     fun s2t(content: String): String {
@@ -12,8 +13,9 @@ object ChineseUtils {
     }
 
     fun t2s(content: String): String {
-        if (!fixed) {
-            fixT2sDict()
+        // 多个请求同时第一次用到时，等词典修正完再转换
+        if (!fixed) synchronized(this) {
+            if (!fixed) fixT2sDict()
         }
         return ChineseUtils.t2s(content)
     }
@@ -27,7 +29,6 @@ object ChineseUtils {
     }
 
     fun fixT2sDict() {
-        fixed = true
         val excludeList = listOf(
             "槃",
             "划槳", "列根", "雪梨", "雪糕", "多士", "起司", "芝士", "沙芬", "母音",
@@ -46,6 +47,7 @@ object ChineseUtils {
             "魔鬼終結者", "純文字檔案", "奇幻魔法Melody", "列支敦斯登"
         )
         ChineseUtils.loadExcludeDict(TransType.TRADITIONAL_TO_SIMPLE, excludeList)
+        fixed = true
     }
 
 }

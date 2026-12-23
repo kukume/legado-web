@@ -11,7 +11,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
-/** 段评统计：段落序号 -> 评论数（-1 为本章说，显示在章节标题后）；keys 为详情请求时传回的段落数据 */
+/** 段评统计：段落序号 -> 评论数（-1 显示在章节标题后，-2 显示在章末，-3 为作家说的评论）；keys 为详情请求时传回的段落数据 */
 data class ReviewSummaryDto(val counts: Map<Int, Int>, val keys: Map<Int, String>)
 
 data class ReviewItemDto(
@@ -94,7 +94,7 @@ class ReviewService(private val shelfService: ShelfService) {
         user: UserPrincipal, bookId: Long, chapterIndex: Int,
         para: Int, paraData: String?, page: Int, cursor: String?,
     ): ReviewPageDto {
-        if (para == 0 || para < -1) throw BadRequestException("段落序号无效")
+        if (para == 0 || para < -3) throw BadRequestException("段落序号无效")
         val (source, book, chapter) = shelfService.chapterContext(user, bookId, chapterIndex)
         val data = paraData?.takeIf { it.isNotEmpty() } ?: para.toString()
         return runEngine(user.id, 60_000) {

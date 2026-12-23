@@ -2,6 +2,7 @@ package io.legado.web.service
 
 import io.legado.web.security.ScriptUrls
 import io.legado.app.constant.BookType
+import io.legado.app.data.entities.AuthorSay
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -11,6 +12,7 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.ignoreErrors
 import io.legado.web.auth.BadRequestException
+import io.legado.web.auth.ForbiddenException
 import io.legado.web.auth.NotFoundException
 import io.legado.web.auth.UserPrincipal
 import io.legado.web.config.AppSettings
@@ -136,7 +138,12 @@ data class ContentDto(
     val video: Boolean = false,
     /** 分页正文的后续页面获取失败，内容不完整（末尾带有提示，未缓存） */
     val incomplete: Boolean = false,
+    /** 作家说：不属于正文，不应用替换规则 */
+    val authorSay: AuthorSay? = null,
 )
+
+/** 从书源获取的正文和作家说 */
+private data class FetchedContent(val content: String, val authorSay: AuthorSay?)
 
 /**
  * 文本书源返回的正文实际上是视频地址时（聚合书源的短剧、影视等，App 中多靠书源自己打开网页播放器），取出该地址。
@@ -297,7 +304,6 @@ class ShelfService(
      */
     suspend fun open(user: UserPrincipal, req: OpenBookRequest): BookDto {
         if (req.bookUrl.isBlank()) throw BadRequestException("bookUrl 不能为空")
-        sourceService.requireTrustedUrls(user, req.bookUrl, req.tocUrl, req.coverUrl)
         val key = "${user.id}|${req.bookUrl}"
         val m = openLocks.computeIfAbsent(key) { Mutex() }
         try {
@@ -329,6 +335,7 @@ class ShelfService(
         val stored = (req.sourceId?.let { runCatching { sourceService.get(user, it) }.getOrNull() }
             ?: sourceService.findByUrl(user, req.origin))
             ?: throw NotFoundException("书源不存在或已被删除")
+        sourceService.requireTrustedUrls(user, stored, req.bookUrl, req.tocUrl, req.coverUrl)
         val source = stored.source
         val book = Book(
             bookUrl = req.bookUrl,
@@ -364,6 +371,7 @@ class ShelfService(
                 it[inShelf] = req.inShelf
                 it[groupId] = req.groupId ?: 0
                 it[durChapterTime] = now
+                it[fromOwnSource] = stored.readableBy(user)
                 writeBook(it, book)
             }.value
             saveChapters(id, chapters)
@@ -545,6 +553,8 @@ class ShelfService(
             }
             val stored = sourceService.findByUrl(user, book.origin)
                 ?: throw NotFoundException("书源「${book.originName}」不存在，请换源")
+            requireSafeScripts(user, row, stored, book.bookUrl, book.tocUrl)
+            val own = stored.readableBy(user)
             val oldTotal = book.totalChapterNum
             val chapters = runEngine(user.id, 180_000) {
                 if (refreshInfo || book.tocUrl.isBlank()) {
@@ -558,7 +568,12 @@ class ShelfService(
             dbQuery {
                 Books.update({ Books.id eq bookId }) {
                     writeBook(it, book, progress = false)
+                    it[fromOwnSource] = own
+                    // 封面可能还是自己的书源写入的
+                    if (!own && row[fromOwnSource] && ScriptUrls.hasScript(row[customCoverUrl])) it[customCoverUrl] = null
                 }
+                // 改由公共书源提供：之前自己的书源写入的正文不再使用
+                if (!own && row[Books.fromOwnSource]) ChapterContents.deleteWhere { ChapterContents.bookId eq bookId }
                 saveChapters(bookId, chapters)
             }
         }
@@ -570,6 +585,7 @@ class ShelfService(
         // 还没有目录（例如从 App 备份导入的书）：先从书源获取
         val hasChapters = dbQuery { Chapters.select(Chapters.index).where { Chapters.bookId eq bookId }.limit(1).any() }
         if (!hasChapters) ignoreErrors { refreshToc(user, bookId) }
+        val chinese = ChineseConvert.of(user.id)
         return dbQuery {
             val cached = ChapterContents.select(ChapterContents.index)
                 .where { ChapterContents.bookId eq bookId }
@@ -579,7 +595,7 @@ class ShelfService(
                 .map {
                     ChapterDto(
                         index = it[Chapters.index],
-                        title = it[Chapters.title],
+                        title = chinese.convert(it[Chapters.title]),
                         isVolume = it[Chapters.isVolume],
                         isVip = it[Chapters.isVip],
                         isPay = it[Chapters.isPay],
@@ -594,7 +610,25 @@ class ShelfService(
      * 获取章节正文（优先缓存）
      */
     suspend fun content(user: UserPrincipal, bookId: Long, index: Int, refresh: Boolean): ContentDto =
-        loadContent(user, bookId, index, refresh).also { ScriptUrls.rememberContentImages(user.id, it.content) }
+        loadContent(user, bookId, index, refresh)
+
+    /**
+     * 记下书源返回的正文里带脚本的图片地址。只能用替换规则处理之前的正文：
+     * 替换规则是用户写的，能往正文里加任意图片
+     */
+    private suspend fun rememberImages(user: UserPrincipal, bookId: Long, raw: String) {
+        if (!raw.contains("<img", true)) return
+        ScriptUrls.rememberContentImages(user.id, raw, bookRow(user, bookId)[Books.fromOwnSource])
+    }
+
+    /**
+     * 书的网址是用户自己的书源写入的、现在却由别人的公共书源处理时（自己的书源删掉了），不执行其中的脚本，
+     * 否则脚本能读到公共书源的内容
+     */
+    private fun requireSafeScripts(user: UserPrincipal, row: ResultRow, stored: StoredSource, vararg urls: String?) {
+        if (!row[Books.fromOwnSource] || stored.readableBy(user)) return
+        if (urls.any { ScriptUrls.hasScript(it) }) throw ForbiddenException("这本书的网址含有您自己的书源写入的脚本，不能用公共书源打开，请换源")
+    }
 
     private suspend fun loadContent(user: UserPrincipal, bookId: Long, index: Int, refresh: Boolean): ContentDto {
         val row = bookRow(user, bookId)
@@ -603,12 +637,14 @@ class ShelfService(
             Chapters.selectAll().where { (Chapters.bookId eq bookId) and (Chapters.index eq index) }.firstOrNull()
         } ?: throw NotFoundException("章节不存在")
         val chapter = chapterRow.toChapter(book.bookUrl)
+        val chinese = ChineseConvert.of(user.id)
+        val title = chinese.convert(chapter.getDisplayTitle())
         if (LocalBookService.isLocal(book.origin)) {
             val urls = if (LocalBookService.needsAllUrls(chapter.url)) dbQuery {
                 Chapters.select(Chapters.url).where { Chapters.bookId eq bookId }.orderBy(Chapters.index, SortOrder.ASC).map { it[Chapters.url] }
             } else emptyList()
             val raw = localBooks.content(user.id, bookId, book.bookUrl, chapter.url, urls, index, chapter.title)
-            return ContentDto(index, chapter.getDisplayTitle(), replaceService.apply(user.id, book, chapter.title, raw), chapter.isVolume, true)
+            return ContentDto(index, title, replaceService.apply(user.id, book, chapter.title, raw, chinese), chapter.isVolume, true)
         }
         if (!refresh) {
             val cached = dbQuery {
@@ -618,20 +654,25 @@ class ShelfService(
             }
             if (cached != null && cached[ChapterContents.chapterUrl] == chapter.url) {
                 val text = cached[ChapterContents.content]
+                rememberImages(user, bookId, text)
                 return ContentDto(
-                    index, chapter.getDisplayTitle(),
-                    replaceService.apply(user.id, book, chapter.title, text),
+                    index, title,
+                    replaceService.apply(user.id, book, chapter.title, text, chinese),
                     chapter.isVolume, true, markIfVideo(bookId, row[Books.type], text),
+                    authorSay = cached[ChapterContents.authorSay]?.let { GSON.fromJsonObject<AuthorSay>(it).getOrNull() }.converted(chinese),
                 )
             }
         }
-        val raw = fetchContent(user, bookId, book, chapter)
+        val (raw, authorSay) = fetchContent(user, bookId, book, chapter)
+        rememberImages(user, bookId, raw)
         return ContentDto(
-            index, chapter.getDisplayTitle(), replaceService.apply(user.id, book, chapter.title, raw),
+            index, title, replaceService.apply(user.id, book, chapter.title, raw, chinese),
             chapter.isVolume, false, markIfVideo(bookId, row[Books.type], raw),
-            BookContent.isIncomplete(raw),
+            BookContent.isIncomplete(raw), authorSay.converted(chinese),
         )
     }
+
+    private fun AuthorSay?.converted(chinese: ChineseConvert) = this?.copy(text = text?.let(chinese::convert))
 
     /** 正文是视频地址时把书标记为视频（之后从书架直接用视频播放页打开），返回是否为视频 */
     private suspend fun markIfVideo(bookId: Long, type: Int, content: String): Boolean {
@@ -651,7 +692,9 @@ class ShelfService(
      * 搜索的是应用替换规则后的正文，与阅读时看到的一致；不区分大小写
      */
     suspend fun searchBook(user: UserPrincipal, bookId: Long, keyword: String, limit: Int = 300): BookSearchResult {
-        val q = keyword.trim()
+        val chinese = ChineseConvert.of(user.id)
+        // 正文是转换后的：关键字也转换，用简体或繁体都能搜到
+        val q = chinese.convert(keyword.trim())
         if (q.isEmpty()) throw BadRequestException("请输入要搜索的内容")
         if (q.length > 100) throw BadRequestException("搜索内容过长")
         val book = bookRow(user, bookId).toEngineBook()
@@ -681,7 +724,7 @@ class ShelfService(
             } else cached[ch.index]
             raw ?: continue
             searched++
-            val text = replaceService.apply(user.id, book, ch.title, raw).replace(tag, "")
+            val text = replaceService.apply(user.id, book, ch.title, raw, chinese).replace(tag, "")
             var i = text.indexOf(q, ignoreCase = true)
             while (i >= 0) {
                 if (hits.size >= limit) {
@@ -694,7 +737,7 @@ class ShelfService(
                 hits.add(
                     BookSearchHit(
                         chapterIndex = ch.index,
-                        chapterTitle = ch.getDisplayTitle(),
+                        chapterTitle = chinese.convert(ch.getDisplayTitle()),
                         snippet = (if (from > 0) "…" else "") + before.trimStart() + text.substring(i, i + q.length) + after.trimEnd(),
                         matchStart = (if (from > 0) 1 else 0) + before.trimStart().length,
                         matchLength = q.length,
@@ -720,7 +763,7 @@ class ShelfService(
             }
             if (cached != null && cached[ChapterContents.chapterUrl] == chapter.url) return cached[ChapterContents.content]
         }
-        return fetchContent(user, bookId, book, chapter)
+        return fetchContent(user, bookId, book, chapter).content
     }
 
     /**
@@ -743,28 +786,32 @@ class ShelfService(
 
     /** 书源、书籍、章节（在引擎中执行与章节相关的书源规则时使用，如段评） */
     suspend fun chapterContext(user: UserPrincipal, bookId: Long, index: Int): Triple<BookSource, Book, BookChapter> {
-        val book = bookRow(user, bookId).toEngineBook()
+        val row = bookRow(user, bookId)
+        val book = row.toEngineBook()
         val chapter = dbQuery {
             Chapters.selectAll().where { (Chapters.bookId eq bookId) and (Chapters.index eq index) }.firstOrNull()
         }?.toChapter(book.bookUrl) ?: throw NotFoundException("章节不存在")
-        val source = sourceService.findByUrl(user, book.origin)?.source
+        val stored = sourceService.findByUrl(user, book.origin)
             ?: throw NotFoundException("书源「${book.originName}」不存在")
-        return Triple(source, book, chapter)
+        requireSafeScripts(user, row, stored, book.bookUrl, book.tocUrl, chapter.url)
+        return Triple(stored.source, book, chapter)
     }
 
     /** 正在获取的正文（同一章同时只向书源请求一次） */
-    private val contentCalls = SharedCalls<String, String>()
+    private val contentCalls = SharedCalls<String, FetchedContent>()
 
     /**
      * 从书源获取正文。同一章节的并发请求合并为一次：音频 / 视频书源的正文请求常会触发书源后台的转码任务，
      * 重复请求会让后台同时跑多个任务（例如写同一个文件而失败）。
      */
-    private suspend fun fetchContent(user: UserPrincipal, bookId: Long, book: Book, chapter: BookChapter): String =
+    private suspend fun fetchContent(user: UserPrincipal, bookId: Long, book: Book, chapter: BookChapter): FetchedContent =
         contentCalls.run("$bookId:${chapter.index}:${chapter.url}") { fetchContentOnce(user, bookId, book, chapter) }
 
-    private suspend fun fetchContentOnce(user: UserPrincipal, bookId: Long, book: Book, chapter: BookChapter): String {
+    private suspend fun fetchContentOnce(user: UserPrincipal, bookId: Long, book: Book, chapter: BookChapter): FetchedContent {
         val stored = sourceService.findByUrl(user, book.origin)
             ?: throw NotFoundException("书源「${book.originName}」不存在，请换源")
+        requireSafeScripts(user, bookRow(user, bookId), stored, book.bookUrl, book.tocUrl, chapter.url)
+        val own = stored.readableBy(user)
         val nextUrl = dbQuery {
             Chapters.select(Chapters.url)
                 .where { (Chapters.bookId eq bookId) and (Chapters.index eq chapter.index + 1) }
@@ -776,6 +823,7 @@ class ShelfService(
             WebBook.getContentAwait(stored.source, book, chapter, nextUrl, needSave = false)
         }
         dbQuery {
+            if (own) Books.update({ Books.id eq bookId }) { it[fromOwnSource] = true }
             // 不完整的正文不缓存，下次打开时重新获取
             if (content.isNotBlank() && !BookContent.isIncomplete(content)) {
                 ChapterContents.upsert {
@@ -783,6 +831,7 @@ class ShelfService(
                     it[index] = chapter.index
                     it[chapterUrl] = chapter.url
                     it[ChapterContents.content] = content
+                    it[authorSay] = chapter.authorSay?.let { say -> GSON.toJson(say) }
                     it[updatedAt] = System.currentTimeMillis()
                 }
             }
@@ -796,7 +845,7 @@ class ShelfService(
                 Books.update({ Books.id eq bookId }) { it[variable] = book.variable }
             }
         }
-        return content
+        return FetchedContent(content, chapter.authorSay)
     }
 
     /**
@@ -911,9 +960,15 @@ class ShelfService(
     suspend fun bookName(user: UserPrincipal, bookId: Long): String = bookRow(user, bookId)[Books.name]
 
     /** 设置自定义封面。[coverUrl] 必须是服务器从书源取到的网址（见 SearchService.sourceCover），不能来自前端 */
-    suspend fun setCustomCover(user: UserPrincipal, bookId: Long, coverUrl: String): BookDto {
+    suspend fun setCustomCover(user: UserPrincipal, bookId: Long, coverUrl: String, sourceId: Long): BookDto {
         bookRow(user, bookId)
-        dbQuery { Books.update({ (Books.id eq bookId) and (Books.userId eq user.id) }) { it[customCoverUrl] = coverUrl } }
+        val own = ScriptUrls.hasScript(coverUrl) && sourceService.get(user, sourceId).readableBy(user)
+        dbQuery {
+            Books.update({ (Books.id eq bookId) and (Books.userId eq user.id) }) {
+                it[customCoverUrl] = coverUrl
+                if (own) it[fromOwnSource] = true
+            }
+        }
         return getBook(user, bookId)
     }
 
@@ -953,10 +1008,10 @@ class ShelfService(
         val row = bookRow(user, bookId)
         val old = row.toEngineBook()
         if (LocalBookService.isLocal(old.origin)) throw BadRequestException("本地书籍不能换源")
-        sourceService.requireTrustedUrls(user, req.bookUrl, req.tocUrl, req.coverUrl)
         val stored = (req.sourceId?.let { runCatching { sourceService.get(user, it) }.getOrNull() }
             ?: sourceService.findByUrl(user, req.origin))
             ?: throw NotFoundException("书源不存在")
+        sourceService.requireTrustedUrls(user, stored, req.bookUrl, req.tocUrl, req.coverUrl)
         val newBook = Book(
             bookUrl = req.bookUrl,
             origin = stored.source.bookSourceUrl,
@@ -973,8 +1028,12 @@ class ShelfService(
             WebBook.getBookInfoAwait(stored.source, newBook, canReName = false)
             WebBook.getChapterListAwait(stored.source, newBook).getOrThrow()
         }
+        val savedTitle = dbQuery {
+            Chapters.select(Chapters.title).where { (Chapters.bookId eq bookId) and (Chapters.index eq old.durChapterIndex) }
+                .firstOrNull()?.get(Chapters.title)
+        }
         val durIndex = io.legado.app.help.book.BookHelp.getDurChapter(
-            old.durChapterIndex, old.durChapterTitle, chapters, old.totalChapterNum
+            old.durChapterIndex, ChineseConvert.originalTitle(old.durChapterTitle, savedTitle), chapters, old.totalChapterNum
         )
         newBook.durChapterIndex = durIndex
         newBook.durChapterTitle = chapters.getOrNull(durIndex)?.title
@@ -991,6 +1050,7 @@ class ShelfService(
             }
             Books.update({ Books.id eq bookId }) {
                 writeBook(it, newBook)
+                it[fromOwnSource] = stored.readableBy(user) || (row[fromOwnSource] && ScriptUrls.hasScript(row[customCoverUrl]))
                 it[durChapterIndex] = durIndex
                 it[durChapterTitle] = newBook.durChapterTitle
                 it[durChapterPos] = 0

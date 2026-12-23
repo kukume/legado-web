@@ -212,7 +212,7 @@ fun Route.sourceRoutes(
             }
             if (req.key.isBlank()) throw BadRequestException("调试关键字不能为空")
             // 调试关键字可以是书籍、目录、正文、发现地址：带脚本的需要添加书源的权限
-            if (req.source.isNullOrBlank()) sourceService.requireTrustedUrls(u, req.key)
+            if (req.source.isNullOrBlank()) sourceService.requireTrustedUrls(u, null, req.key)
             call.respondNdjson { emit ->
                 val channel = kotlinx.coroutines.channels.Channel<Pair<Int, String>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
                 kotlinx.coroutines.coroutineScope {

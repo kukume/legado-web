@@ -61,7 +61,7 @@ export function useChapterContent(bookId: Ref<number>, chapters: Ref<Chapter[]>)
     const offlineCopy = () =>
       getOfflineContent(bookId.value, index)
         .catch(() => undefined)
-        .then((off) => (off ? { index, title: off.title, content: off.content, isVolume: false, cached: true } : null))
+        .then((off) => (off ? { index, title: off.title, content: off.content, authorSay: off.authorSay, isVolume: false, cached: true } : null))
     if (!refresh && !offline.online) {
       const off = await offlineCopy()
       if (off) return off
@@ -69,7 +69,7 @@ export function useChapterContent(bookId: Ref<number>, chapters: Ref<Chapter[]>)
     try {
       const c = await shelfApi.content(bookId.value, index, refresh, background)
       // 不完整的正文不能覆盖之前下载好的完整正文
-      if (gen === generation && !c.incomplete) offline.saveContent(bookId.value, index, c.title, c.content)
+      if (gen === generation && !c.incomplete) offline.saveContent(bookId.value, index, c.title, c.content, c.authorSay)
       return c
     } catch (e) {
       offline.markError(e)

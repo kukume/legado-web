@@ -1,6 +1,7 @@
 package io.legado.app.model.jsSource
 
 import io.legado.app.constant.BookSourceType
+import io.legado.app.data.entities.AuthorSay
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
@@ -97,7 +98,7 @@ object JsSourceBook {
             val chapters = JsSourceMarshaller.parseChapters(json, book, source)
             logSummary(source.bookSourceUrl) { JsSourceDebugFormatter.chapterList(chapters) }
             if (chapters.isEmpty()) {
-                throw TocEmptyException("目录列表为空")
+                throw TocEmptyException("目录列表为空：getChapters 没有返回章节")
             }
             BookChapterList.updateBookTocInfo(book, chapters)
             Debug.log(source.bookSourceUrl, "◇JS源目录完成,共${chapters.size}章")
@@ -128,10 +129,22 @@ object JsSourceBook {
             ),
         ).orEmpty()
         if (!chapter.isVolume && content.isBlank()) {
-            throw ContentEmptyException("内容为空")
+            throw ContentEmptyException("内容为空：getContent 没有返回内容")
         }
         Debug.log(source.bookSourceUrl, content, state = 40)
         logSummary(source.bookSourceUrl) { JsSourceDebugFormatter.content(chapter, content) }
+        // 可选函数 getAuthorSay(chapter, book)：出错不影响正文
+        if (source.mainJs?.contains("getAuthorSay") == true) {
+            try {
+                val raw = engine.callFunctionIfExists("getAuthorSay", listOf("chapter" to chapter, "book" to book))
+                chapter.authorSay = AuthorSay.parse(raw, chapter.getAbsoluteURL())
+                Debug.log(source.bookSourceUrl, "┌获取作家说")
+                Debug.log(source.bookSourceUrl, "└${chapter.authorSay?.let { it.text ?: it.img } ?: ""}")
+            } catch (e: Exception) {
+                coroutineContext.ensureActive()
+                Debug.log(source.bookSourceUrl, "获取作家说出错, ${e.localizedMessage}")
+            }
+        }
         if (needSave) {
             BookHelp.saveContent(source, book, chapter, content)
         }
