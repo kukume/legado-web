@@ -3,6 +3,7 @@ package io.legado.web.routes
 import io.ktor.server.application.ApplicationCall
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.http.defaultForFileExtension
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.header
@@ -17,6 +18,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
+import io.legado.app.data.entities.AuthorSay
 import io.legado.web.ErrorResponse
 import io.legado.web.auth.AUTH_JWT
 import io.legado.web.auth.BadRequestException
@@ -27,6 +29,8 @@ import io.legado.web.service.ApiKeyService
 import io.legado.web.service.BookDto
 import io.legado.web.service.ChapterDto
 import io.legado.web.service.ProgressEvents
+import io.legado.web.service.ReadingStatsService
+import io.legado.web.service.ReviewService
 import io.legado.web.service.ShelfService
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.install
@@ -58,6 +62,8 @@ data class OpenChapterContent(
     val totalChapters: Int,
     /** 是否来自服务端缓存 */
     val cached: Boolean,
+    /** 作家说单独展示，不计入正文段落序号 */
+    val authorSay: AuthorSay? = null,
 )
 
 /**
@@ -129,7 +135,26 @@ private fun Route.openApiDocs() {
     }
 }
 
-fun Route.openApiRoutes(apiKeyService: ApiKeyService, shelfService: ShelfService, statsService: io.legado.web.service.ReadingStatsService) {
+private fun Parameters.reviewPara(): Int {
+    val value = this["para"] ?: throw BadRequestException("缺少 para")
+    return value.toIntOrNull()?.takeIf { it > 0 || it in -3..-1 }
+        ?: throw BadRequestException("段落序号无效")
+}
+
+private fun Parameters.reviewPage(): Int {
+    val value = this["page"] ?: return 1
+    return value.toIntOrNull()?.takeIf { it > 0 } ?: throw BadRequestException("page 必须是正整数")
+}
+
+private fun ApplicationCall.reviewIndex(): Int = intParam("index").takeIf { it >= 0 }
+    ?: throw BadRequestException("index 不能为负数")
+
+fun Route.openApiRoutes(
+    apiKeyService: ApiKeyService,
+    shelfService: ShelfService,
+    statsService: ReadingStatsService,
+    reviewService: ReviewService,
+) {
 
     openApiDocs()
 
@@ -206,8 +231,37 @@ fun Route.openApiRoutes(apiKeyService: ApiKeyService, shelfService: ShelfService
                     nextIndex = next(index),
                     totalChapters = chapters.size,
                     cached = content.cached,
+                    authorSay = content.authorSay,
                 )
             )
+        }
+
+        // 段评和章评使用绝对章节序号，不读取正文、不更新阅读进度。
+        route("/books/{id}/review/{index}") {
+            get("/summary") {
+                val user = call.apiUser()
+                call.respond(reviewService.summary(user, call.longParam("id"), call.reviewIndex()))
+            }
+            get("/detail") {
+                val user = call.apiUser()
+                val q = call.request.queryParameters
+                call.respond(
+                    reviewService.detail(
+                        user, call.longParam("id"), call.reviewIndex(),
+                        q.reviewPara(), q["paraData"], q.reviewPage(), q["cursor"],
+                    )
+                )
+            }
+            get("/replies") {
+                val user = call.apiUser()
+                val q = call.request.queryParameters
+                call.respond(
+                    reviewService.replies(
+                        user, call.longParam("id"), call.reviewIndex(),
+                        q.reviewPara(), q["paraData"], q["reviewId"].orEmpty(), q.reviewPage(),
+                    )
+                )
+            }
         }
 
         /**

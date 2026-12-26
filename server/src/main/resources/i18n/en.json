@@ -42,6 +42,8 @@
   "已开始更新 {0} 本书": "Updating {0} books",
   "文件过大（最大 {0}MB）": "File too large (max {0} MB)",
   "缺少 para": "Missing para",
+  "index 不能为负数": "index cannot be negative",
+  "page 必须是正整数": "page must be a positive integer",
   "已开始缓存": "Caching started",
   "这本书正在缓存，完成后再试": "This book is already being cached. Try again when it finishes",
   "最多同时缓存 {0} 本书，请等其中一本完成后再试": "You can cache up to {0} books at a time. Try again when one finishes",
