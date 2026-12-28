@@ -68,6 +68,42 @@ export function onServerReachable(h: Handler) {
   reachableHandler = h
 }
 
+/**
+ * 前面有要求登录的反向代理（各种 ZTNA、SSO）时，登录过期后接口会被重定向到别的域名的登录页，
+ * fetch 跟随不了，看起来和断网一样；页面又来自 Service Worker 缓存，不会自己跳去登录。
+ * 检测到这种情况时只提示，由用户决定何时去登录：不登录也可以继续看已离线下载的书
+ */
+let proxyLoginHandler: Handler | null = null
+let proxyLoginRequired = false
+let proxyLoginChecking = false
+
+/** 需要去反向代理登录时调用（注册前就已经发现的，注册时马上调用） */
+export function onProxyLoginRequired(h: Handler) {
+  proxyLoginHandler = h
+  if (proxyLoginRequired) h()
+}
+
+/** 去反向代理登录：这个地址不走 Service Worker 缓存，登录后由路由回到当前页面 */
+export function goProxyLogin() {
+  location.assign(`/proxy-login?to=${encodeURIComponent(location.pathname + location.search + location.hash)}`)
+}
+
+async function checkProxyLogin() {
+  if (proxyLoginChecking || proxyLoginRequired || deviceOffline()) return
+  proxyLoginChecking = true
+  try {
+    // 本服务的这个接口从不重定向，重定向只可能来自反向代理
+    const res = await fetch('/api/auth/config', { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(8000) })
+    if (res.type !== 'opaqueredirect') return
+    proxyLoginRequired = true
+    proxyLoginHandler?.()
+  } catch {
+    /* 确实连不上 */
+  } finally {
+    proxyLoginChecking = false
+  }
+}
+
 async function parseError(res: Response): Promise<ApiError> {
   let msg = t('请求失败 ({0})', [res.status])
   try {
@@ -107,12 +143,14 @@ export async function request<T = any>(
     res = await fetch(url, { method, headers, body: payload, signal: opts.signal })
   } catch (e: any) {
     if (e?.name === 'AbortError') throw e
+    void checkProxyLogin()
     throw new NetworkError()
   }
   // 反向代理、CDN 在后端不可用时返回的 5xx 页面（非 JSON，如 502/503/504、Cloudflare 52x）也按网络不可用处理
   if (res.status >= 500 && !res.headers.get('content-type')?.includes('json')) {
     throw new NetworkError()
   }
+  proxyLoginRequired = false
   reachableHandler?.()
   if (!res.ok) throw await parseError(res)
   const text = await res.text()

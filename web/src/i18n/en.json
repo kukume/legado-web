@@ -1271,5 +1271,8 @@
   "发送": "Send",
   "简繁转换": "Chinese conversion",
   "繁体转简体": "Traditional → Simplified",
-  "简体转繁体": "Simplified → Traditional"
+  "简体转繁体": "Simplified → Traditional",
+  "访问验证已过期": "Access sign-in expired",
+  "需要重新登录访问验证才能连接服务器。登录会重新加载页面，请先保存未保存的内容。": "Sign in to the access check again to reach the server. This reloads the page, so save any unsaved changes first.",
+  "去登录": "Sign in"
 }
