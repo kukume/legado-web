@@ -26,8 +26,10 @@ import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
 import io.legado.app.data.entities.HttpTTS
 import io.legado.web.auth.AUTH_JWT
+import io.legado.web.auth.BadRequestException
 import io.legado.web.auth.user
 import io.legado.web.service.AudioService
+import io.legado.web.service.ProxyService
 import io.legado.web.service.TtsService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -79,9 +81,10 @@ private class UpstreamContent(private val res: Response) : OutgoingContent.Write
 /**
  * - GET  /api/shelf/{id}/audio/{index}/info?refresh=   播放信息（是否为 m3u8）
  * - GET  /api/shelf/{id}/audio/{index}?token=&refresh=  音频（经服务器转发，支持 Range）；m3u8 分片地址带 u、sig
+ * - GET  /api/proxy/audio?url=&bookId=&token=  评论里的语音（经服务器转发，支持 Range）
  * - /api/tts/…  在线朗读引擎：列表、新建、编辑、导入、导出、删除、试听、合成语音
  */
-fun Route.mediaRoutes(audioService: AudioService, ttsService: TtsService, fontService: io.legado.web.service.FontService) {
+fun Route.mediaRoutes(audioService: AudioService, ttsService: TtsService, fontService: io.legado.web.service.FontService, proxyService: ProxyService) {
     authenticate(AUTH_JWT) {
         get("/api/shelf/{id}/audio/{index}/info") {
             val q = call.request.queryParameters
@@ -103,6 +106,14 @@ fun Route.mediaRoutes(audioService: AudioService, ttsService: TtsService, fontSe
             }
         }
 
+        get("/api/proxy/audio") {
+            val q = call.request.queryParameters
+            val url = q["url"] ?: throw BadRequestException("缺少 url")
+            val res = proxyService.audio(call.user, url, q["bookId"]?.toLongOrNull(), call.request.header(HttpHeaders.Range))
+            ApplicationCallSecurityHeaders(call)
+            call.respond(UpstreamContent(res))
+        }
+
         get("/api/tts") { call.respond(ttsService.list(call.user)) }
         get("/api/tts/export") { call.respond(ttsService.export(call.user)) }
         post("/api/tts/import") { call.respond(ttsService.import(call.user, call.receiveText())) }
@@ -111,7 +122,7 @@ fun Route.mediaRoutes(audioService: AudioService, ttsService: TtsService, fontSe
         /** 上传字体：请求体为字体文件，?name= 为文件名 */
         post("/api/fonts") {
             val max = io.legado.web.service.FontService.MAX_SIZE
-            call.request.contentLength()?.let { if (it > max) throw io.legado.web.auth.BadRequestException("字体文件过大（最大 30MB）") }
+            call.request.contentLength()?.let { if (it > max) throw BadRequestException("字体文件过大（最大 30MB）") }
             val tmp = java.io.File.createTempFile("font-", ".tmp")
             try {
                 val channel = call.receiveChannel()
@@ -122,7 +133,7 @@ fun Route.mediaRoutes(audioService: AudioService, ttsService: TtsService, fontSe
                         val n = channel.readAvailable(buf, 0, buf.size)
                         if (n < 0) break
                         total += n
-                        if (total > max) throw io.legado.web.auth.BadRequestException("字体文件过大（最大 30MB）")
+                        if (total > max) throw BadRequestException("字体文件过大（最大 30MB）")
                         out.write(buf, 0, n)
                     }
                 }

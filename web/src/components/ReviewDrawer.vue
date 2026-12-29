@@ -10,16 +10,17 @@ import { reviewApi, type ReviewItem } from '@/api'
 import { proxyImage } from '@/api/http'
 import { compactNumber, t } from '@/i18n'
 import ReviewText from '@/components/ReviewText.vue'
+import ReviewVoice from '@/components/ReviewVoice.vue'
 
 const props = defineProps<{
   show: boolean
   bookId: number
   chapterIndex: number
-  /** 段落序号（-1、-2 为本章说，-3 为作家说的评论） */
+  /** 段落序号（-1 为标题，-2 为章末的本章说，-3 为作家说的评论） */
   para: number
   paraData?: string | null
   total: number
-  /** 被评论的段落文字 */
+  /** 被评论的文字（段落、标题、作家说） */
   excerpt?: string
   /** 阅读主题配色 */
   theme?: { bg: string; text: string; panel: string }
@@ -41,8 +42,9 @@ const expanded = ref(new Set<string>())
 /** 通过回复接口加载的更多回复 */
 const moreReplies = ref(new Map<string, { items: ReviewItem[]; page: number; done: boolean; loading: boolean }>())
 
-const isPara = computed(() => props.para > 0)
-const kind = computed(() => (isPara.value ? t('段评') : props.para === -3 ? t('作家说') : t('本章说')))
+const kind = computed(() => (props.para === -2 ? t('本章说') : props.para === -3 ? t('作家说') : t('段评')))
+/** 评论的是哪里：标题和正文段落一样显示 */
+const position = computed(() => (props.para > 0 ? t('第 {0} 段', [props.para]) : props.para === -1 ? t('标题') : ''))
 const listEl = ref<HTMLElement | null>(null)
 
 /** 段落文字默认显示 3 行，放不下时可以展开 */
@@ -223,7 +225,7 @@ function close() {
         <header class="top">
           <div class="title">
             <span class="kind">{{ kind }}</span>
-            <span v-if="isPara" class="chip">{{ t('第 {0} 段', [para]) }}</span>
+            <span v-if="position" class="chip">{{ position }}</span>
             <span class="total">{{ t('{0} 条评论', [fmtCount(total)]) }}</span>
           </div>
           <button class="close" :aria-label="t('关闭')" @click="close"><n-icon :component="CloseOutline" size="20" /></button>
@@ -253,7 +255,7 @@ function close() {
               </div>
               <div v-if="item.content" class="content"><review-text :content="item.content" :book-id="bookId" @view-image="emit('viewImage', $event)" /></div>
               <img v-if="item.imageUrl" class="content-img" :src="img(item.imageUrl)" alt="" loading="lazy" @click="emit('viewImage', img(item.imageUrl))" />
-              <audio v-if="item.audioUrl" class="content-audio" :src="item.audioUrl" controls preload="none" />
+              <review-voice v-if="item.audioUrl" :url="item.audioUrl" :seconds="item.audioDuration" :book-id="bookId" />
               <div class="actions">
                 <span class="time">{{ item.time }}</span>
                 <span class="spacer" />
@@ -270,6 +272,7 @@ function close() {
                   <span class="r-sep">：</span>
                   <span class="r-content"><review-text :content="r.content" :book-id="bookId" @view-image="emit('viewImage', $event)" /></span>
                   <img v-if="r.imageUrl" class="content-img" :src="img(r.imageUrl)" alt="" loading="lazy" @click="emit('viewImage', img(r.imageUrl))" />
+                  <review-voice v-if="r.audioUrl" :url="r.audioUrl" :seconds="r.audioDuration" :book-id="bookId" />
                 </div>
                 <button v-if="hiddenReplyCount(item, i)" class="more-replies" @click="expand(item, i)">
                   {{ t('展开 {0} 条回复', [hiddenReplyCount(item, i)]) }}<n-icon :component="ChevronDown" />
@@ -484,10 +487,6 @@ function close() {
   margin-top: 4px;
   border-radius: 8px;
   cursor: zoom-in;
-}
-
-.content-audio {
-  max-width: 100%;
 }
 
 .actions {

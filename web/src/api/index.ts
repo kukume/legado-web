@@ -333,6 +333,8 @@ export interface ReviewItem {
   content: string | null
   imageUrl: string | null
   audioUrl: string | null
+  /** 语音秒数，书源没有返回时为 null */
+  audioDuration: number | null
   time: string | null
   likeCount: number | null
   replyCount: number | null

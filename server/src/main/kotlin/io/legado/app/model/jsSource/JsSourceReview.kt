@@ -176,6 +176,7 @@ internal object JsSourceReview {
             content = content,
             imageUrl = protocol?.imageUrl,
             audioUrl = protocol?.audioUrl,
+            audioDuration = protocol?.audioDuration,
             time = protocol?.time,
             likeCount = protocol?.likeCount,
             replyCount = protocol?.replyCount,

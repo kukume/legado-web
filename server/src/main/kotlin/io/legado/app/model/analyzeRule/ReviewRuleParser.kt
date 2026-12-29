@@ -16,6 +16,7 @@ import io.legado.app.utils.isDataUrl
 import org.mozilla.javascript.NativeArray
 import org.mozilla.javascript.Scriptable
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.roundToInt
 
 internal object ReviewRuleParser {
 
@@ -38,6 +39,8 @@ internal object ReviewRuleParser {
         val content: String?,
         val imageUrl: String?,
         val audioUrl: String?,
+        /** 语音秒数（本程序扩展的字段 audioDuration） */
+        val audioDuration: Int?,
         val time: String?,
         val likeCount: Int?,
         val replyCount: Int?,
@@ -270,6 +273,7 @@ internal object ReviewRuleParser {
             content = content,
             imageUrl = protocol?.imageUrl,
             audioUrl = protocol?.audioUrl,
+            audioDuration = protocol?.audioDuration,
             time = protocol?.time,
             likeCount = protocol?.likeCount,
             replyCount = if (isReply) null else protocol?.replyCount,
@@ -315,6 +319,8 @@ internal object ReviewRuleParser {
         val replyToName: String?,
         val imageUrl: String?,
         val audioUrl: String?,
+        /** 语音秒数（本程序扩展的字段 audioDuration） */
+        val audioDuration: Int?,
         val time: String?,
         val likeCount: Int?,
         val replyCount: Int?,
@@ -341,6 +347,7 @@ internal object ReviewRuleParser {
             replyToName = replyToName,
             imageUrl = image?.let { NetworkUtils.getAbsoluteURL(baseUrl, it) },
             audioUrl = audio?.let { NetworkUtils.getAbsoluteURL(baseUrl, it) },
+            audioDuration = audio?.let { parseSeconds(content["audioDuration"]) },
             time = time,
             likeCount = likeCount,
             replyCount = replyCount,
@@ -361,6 +368,12 @@ internal object ReviewRuleParser {
 
     private fun Map<String, Any?>.stringValue(key: String): String? {
         return get(key)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** 秒数四舍五入，不足 1 秒算 1 秒；不是正数时忽略 */
+    private fun parseSeconds(value: Any?): Int? {
+        val seconds = value?.toString()?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return null
+        return seconds.roundToInt().coerceAtLeast(1)
     }
 
     private fun parseInt(value: Any?): Int? {

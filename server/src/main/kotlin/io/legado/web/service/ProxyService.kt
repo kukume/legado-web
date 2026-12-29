@@ -1,6 +1,7 @@
 package io.legado.web.service
 
 import io.legado.app.data.entities.Book
+import io.legado.app.help.engine.EngineContext
 import io.legado.app.help.http.limitedBytes
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
@@ -11,6 +12,7 @@ import io.legado.web.auth.UserPrincipal
 import io.legado.web.engine.runEngine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import okhttp3.Response
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
@@ -47,13 +49,13 @@ class ProxyService(
         avatar: Boolean = false,
     ): ProxiedImage {
         if (!url.startsWith("http", true) && !url.isDataUrl()) throw BadRequestException("图片地址无效")
-        val book: Book? = bookId?.let { runCatching { shelfService.engineBook(user, it) }.getOrNull() }
+        val book = bookOf(user, bookId)
         val stored = sourceId?.let { runCatching { sourceService.get(user, it) }.getOrNull() }
             ?: (origin ?: book?.origin)?.let { sourceService.findByUrl(user, it) }
         sourceService.requireTrustedUrls(user, stored, url)
         val source = stored?.source
         // 图片地址参数里的 js 会在加载时执行（与 App 相同），但加载图片不应弹出书源网页
-        val ctx = io.legado.app.help.engine.EngineContext(user.id).apply { suppressUi = true }
+        val ctx = EngineContext(user.id).apply { suppressUi = true }
         return slots.computeIfAbsent(user.id) { Semaphore(MAX_CONCURRENT) }.withPermit { runEngine(user.id, 60_000, ctx = ctx) {
             val analyzeUrl = AnalyzeUrl(url, source = source, ruleData = book, coroutineContext = coroutineContext)
             var contentType: String? = null
@@ -76,6 +78,26 @@ class ProxyService(
             }
             ProxiedImage(bytes, contentType ?: sniff(bytes))
         } }
+    }
+
+    private suspend fun bookOf(user: UserPrincipal, bookId: Long?): Book? =
+        bookId?.let { runCatching { shelfService.engineBook(user, it) }.getOrNull() }
+
+    /**
+     * 评论里的语音：带上书源的请求头和 Cookie 获取，支持 Range（拖动进度）。返回的响应由调用方关闭
+     */
+    suspend fun audio(user: UserPrincipal, url: String, bookId: Long?, range: String?): Response {
+        if (!url.startsWith("http", true)) throw BadRequestException("语音地址无效")
+        val book = bookOf(user, bookId)
+        val stored = book?.origin?.let { sourceService.findByUrl(user, it) }
+        sourceService.requireTrustedUrls(user, stored, url)
+        val ctx = EngineContext(user.id).apply { suppressUi = true }
+        return runEngine(user.id, 60_000, ctx = ctx) {
+            // 边下边播：不限制整次请求的时间（每次读取仍有超时）
+            val analyzeUrl = AnalyzeUrl(url, source = stored?.source, ruleData = book, callTimeout = 0L, coroutineContext = coroutineContext)
+            if (!range.isNullOrBlank()) analyzeUrl.headerMap["Range"] = range
+            analyzeUrl.getResponseAwait()
+        }
     }
 
     private fun sniff(b: ByteArray): String {

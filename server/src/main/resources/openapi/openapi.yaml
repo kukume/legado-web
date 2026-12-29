@@ -699,7 +699,8 @@ components:
           items: { type: string }
         content: { type: string, nullable: true, description: 评论文本，可能包含行内图片标签 }
         imageUrl: { type: string, nullable: true }
-        audioUrl: { type: string, nullable: true }
+        audioUrl: { type: string, nullable: true, description: 语音地址 }
+        audioDuration: { type: integer, nullable: true, description: 语音秒数，书源没有返回时为 null }
         time: { type: string, nullable: true }
         likeCount: { type: integer, nullable: true }
         replyCount: { type: integer, nullable: true }

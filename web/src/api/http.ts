@@ -239,3 +239,9 @@ export function proxyImage(
   if (opts.avatar) p.set('avatar', 'true')
   return `/api/proxy/image?${p.toString()}`
 }
+
+/** 评论里的语音：通过后端代理加载（带书源请求头、cookie，https 页面也能播放 http 地址） */
+export function proxyAudio(url: string, bookId: number): string {
+  if (url.startsWith('data:')) return url
+  return `/api/proxy/audio?${new URLSearchParams({ url, bookId: String(bookId), token: getToken() })}`
+}

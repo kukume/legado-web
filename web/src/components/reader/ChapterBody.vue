@@ -75,7 +75,7 @@ defineEmits<{
 </script>
 
 <template>
-  <h2 class="chapter-title"><hl-text :text="seg.title" :hl="hl" title /><span v-if="reviewCount(seg.index, -1)" class="review-badge title" @click.stop="$emit('review', -1)">{{ fmtReview(reviewCount(seg.index, -1)) }}</span></h2>
+  <h2 class="chapter-title"><hl-text :text="seg.title" :hl="hl" title /><span v-if="reviewCount(seg.index, -1)" class="review-badge title" @click.stop="$emit('review', -1, seg.title)">{{ fmtReview(reviewCount(seg.index, -1)) }}</span></h2>
   <div v-if="seg.loading" class="center small-pad"><n-spin size="small" /></div>
   <div v-else-if="seg.error" class="error">
     <p>{{ t('加载失败：{0}', [seg.error]) }}</p>

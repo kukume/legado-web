@@ -5,10 +5,17 @@
 `detailContentRule`、`replyContentRule` 可以返回普通文字，也可以返回 JSON（与 App 相同）：
 
 ```json
-{ "text": "评论文字", "img": "配图地址", "audio": "语音地址", "time": "3小时前", "likeCount": 12, "replyCount": 5, "replyToName": "被回复的人" }
+{ "text": "评论文字", "img": "配图地址", "audio": "语音地址", "audioDuration": 12, "time": "3小时前", "likeCount": 12, "replyCount": 5, "replyToName": "被回复的人" }
 ```
 
 所有字段都可以省略。没有返回 `likeCount` 时不显示点赞图标；点赞数只用于显示，不能点击。
+
+## 语音
+
+- `audio`：语音地址，可以是相对地址，也可以带 `,{"headers":{…}}` 参数。由服务器带上书源的请求头和 Cookie 获取。评论和回复都可以有语音。
+- `audioDuration`：语音秒数，可选。返回后，播放前就会显示时长；没有返回时，播放后才显示。接口返回毫秒时要除以 1000。这是本程序增加的字段，App 没有。
+
+只有语音时可以省略 `text`。浏览器不支持的格式（如 amr、silk）无法播放。
 
 ## 图片和表情
 

@@ -287,7 +287,7 @@ fun Application.module() {
         openApiRoutes(apiKeyService, shelfService, readingStatsService, reviewService, bookmarkService, bookHighlightService)
         backupRoutes(backupService, webDavService)
         webDavBookRoutes(webDavService, localBookService, shelfService)
-        mediaRoutes(audioService, ttsService, io.legado.web.service.FontService(appSettings.dataDir))
+        mediaRoutes(audioService, ttsService, io.legado.web.service.FontService(appSettings.dataDir), proxyService)
         bookmarkRoutes(bookmarkService, bookHighlightService)
         readingStatsRoutes(readingStatsService)
         ruleRoutes(dictRuleService, txtTocRuleService)

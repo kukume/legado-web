@@ -121,6 +121,7 @@
   "图片不存在": "Image not found",
   "没有封面": "No cover",
   "图片地址无效": "Invalid image URL",
+  "语音地址无效": "Invalid voice URL",
   "日期格式错误": "Invalid date format",
   "书籍无效": "Invalid book",
   "替换规则不能为空": "Replace rule can't be empty",
