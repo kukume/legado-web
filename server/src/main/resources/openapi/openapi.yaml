@@ -3,7 +3,8 @@ info:
   title: 阅读 Web 开放接口
   version: "1.0"
   description: |
-    使用 API Key 访问自己的书架、正文与书源评论。在网页“我的 → API Key”中生成密钥（明文只显示一次）。
+    使用 API Key 访问自己的书架、正文与书源评论，并管理阅读进度、书签和划线。
+    在网页“我的 → API Key”中生成密钥（明文只显示一次）。密钥有修改和删除书签、划线的权限，请只交给可信客户端。
 
     鉴权方式任选一种：
     - 请求头 `X-API-Key: lgd_xxx`
@@ -23,6 +24,13 @@ security:
 tags:
   - name: 书架
   - name: 阅读
+  - name: 书签
+    description: 与网页端共用书签。章内位置使用与阅读进度相同的比例，管理书签不会改变进度。
+  - name: 划线
+    description: |
+      与网页端共用手动标注，管理划线不会改变进度。
+      按顺序拼接正文文字段落，每段后加一个 `\n`，跳过章节标题和图片段落。
+      `[chapterPos, chapterPosEnd)` 是拼接文本中的 UTF-16 偏移，从 0 开始，含起点、不含终点。
   - name: 评论
     description: |
       只读接口。先从书本详情的 `book.hasReview` 判断书源是否支持评论，再按章节查询统计、详情和回复。
@@ -93,6 +101,145 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "502": { $ref: "#/components/responses/SourceError" }
+  /books/{id}/bookmarks:
+    parameters:
+      - $ref: "#/components/parameters/BookId"
+    get:
+      tags: [书签]
+      summary: 查询一本书的书签
+      operationId: getBookmarks
+      responses:
+        "200":
+          description: 按章节序号、章内位置升序排列的书签
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Bookmark" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [书签]
+      summary: 添加书签
+      operationId: addBookmark
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveBookmarkRequest" }
+      responses:
+        "200":
+          description: 新建的书签
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Bookmark" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /bookmarks/{id}:
+    put:
+      tags: [书签]
+      summary: 修改书签备注
+      operationId: updateBookmark
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 书签 id
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, maxLength: 2000, description: 新备注，传空字符串清空 }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /bookmarks/delete:
+    post:
+      tags: [书签]
+      summary: 批量删除书签
+      operationId: deleteBookmarks
+      requestBody: { $ref: "#/components/requestBodies/AnnotationIds" }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /books/{id}/highlights:
+    parameters:
+      - $ref: "#/components/parameters/BookId"
+    get:
+      tags: [划线]
+      summary: 查询一本书的划线
+      operationId: getHighlights
+      responses:
+        "200":
+          description: 按章节序号、起点升序排列的划线
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/BookHighlight" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [划线]
+      summary: 添加划线
+      operationId: addHighlight
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveHighlightRequest" }
+      responses:
+        "200":
+          description: 新建的划线
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookHighlight" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /highlights/{id}:
+    put:
+      tags: [划线]
+      summary: 修改划线样式、备注或位置
+      description: 只更新传入的字段。正文变化后可用原选中文字重新定位，此时需同时传入起点和终点。
+      operationId: updateHighlight
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 划线 id
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateHighlightRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /highlights/delete:
+    post:
+      tags: [划线]
+      summary: 批量删除划线
+      operationId: deleteHighlights
+      requestBody: { $ref: "#/components/requestBodies/AnnotationIds" }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /books/{id}/review/{index}/summary:
     get:
       tags: [评论]
@@ -313,7 +460,31 @@ components:
       in: query
       description: 请求页码，从 1 开始
       schema: { type: integer, minimum: 1, default: 1 }
+  requestBodies:
+    AnnotationIds:
+      required: true
+      description: 传入书签或划线的记录 id 列表。空列表不执行操作，忽略不存在或不属于当前用户的记录。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ids]
+            properties:
+              ids:
+                type: array
+                items: { type: integer, format: int64 }
+                example: [1, 2]
   responses:
+    Ok:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok]
+            properties:
+              ok: { type: boolean, example: true }
+              message: { type: string, nullable: true }
     ReviewPage:
       description: 评论或回复列表
       content:
@@ -345,11 +516,71 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     NotFound:
-      description: 书籍不存在或不属于该用户，或指定的章节、书源不存在
+      description: 书籍、书签或划线不存在或不属于该用户，或指定的章节、书源不存在
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    AnnotationRecord:
+      type: object
+      required: [id, bookId, createdAt]
+      properties:
+        id: { type: integer, format: int64, description: 书签或划线的记录 id }
+        bookId: { type: integer, format: int64, description: 所属书本 id }
+        createdAt: { type: integer, format: int64, description: 创建时间（毫秒时间戳） }
+    SaveBookmarkRequest:
+      type: object
+      required: [chapterIndex]
+      properties:
+        chapterIndex: { type: integer, format: int32, minimum: 0, description: 目录中的章节序号 }
+        chapterName: { type: string, default: "", description: 章节标题，保留前 500 字 }
+        chapterPos: { type: integer, format: int32, default: 0, minimum: 0, maximum: 10000, description: 章内比例，越界时取最近的边界值, example: 5000 }
+        bookText: { type: string, default: "", maxLength: 2000, description: 选中的正文 }
+        content: { type: string, default: "", maxLength: 2000, description: 书签备注 }
+    Bookmark:
+      allOf:
+        - $ref: "#/components/schemas/AnnotationRecord"
+        - $ref: "#/components/schemas/SaveBookmarkRequest"
+    HighlightStyle:
+      type: string
+      maxLength: 4000
+      description: 序列化为字符串的 HighlightStyle JSON，颜色为 ARGB 整数
+      example: '{"underline":{"kind":"SOLID","color":-65536}}'
+    HighlightRange:
+      type: object
+      required: [chapterPos, chapterPosEnd]
+      properties:
+        chapterPos: { type: integer, format: int32, minimum: 0, description: 起点（含），按 UTF-16 计数, example: 0 }
+        chapterPosEnd: { type: integer, format: int32, minimum: 1, description: 终点（不含），必须大于起点, example: 3 }
+    SaveHighlightRequest:
+      allOf:
+        - $ref: "#/components/schemas/HighlightRange"
+        - type: object
+          required: [chapterIndex, bookText]
+          properties:
+            chapterIndex: { type: integer, format: int32, minimum: 0, description: 目录中的章节序号 }
+            chapterName: { type: string, default: "", description: 章节标题，保留前 500 字 }
+            bookText: { type: string, minLength: 1, maxLength: 2000, description: 选中的正文, example: 第一段 }
+            style: { $ref: "#/components/schemas/HighlightStyle" }
+            note: { type: string, default: "", maxLength: 2000, description: 划线备注 }
+    BookHighlight:
+      allOf:
+        - $ref: "#/components/schemas/AnnotationRecord"
+        - $ref: "#/components/schemas/SaveHighlightRequest"
+    UpdateHighlightRequest:
+      type: object
+      properties:
+        style: { $ref: "#/components/schemas/HighlightStyle" }
+        note: { type: string, maxLength: 2000, description: 新备注，传空字符串清空 }
+      anyOf:
+        - $ref: "#/components/schemas/HighlightRange"
+        - not:
+            anyOf:
+              - required: [chapterPos]
+              - required: [chapterPosEnd]
+          anyOf:
+            - required: [style]
+            - required: [note]
     ProgressEvent:
       type: object
       properties:
