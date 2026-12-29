@@ -4,6 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { fileURLToPath, URL } from 'node:url'
 import { cpSync, createReadStream, existsSync, statSync } from 'node:fs'
 import { join, normalize, resolve } from 'node:path'
+import { createRouterMatcher } from 'vue-router'
+import { PAGES } from './src/pages.ts'
 import { splashEntries } from './scripts/apple-splash.mjs'
 
 /**
@@ -48,6 +50,15 @@ function appleSplashLinks(): Plugin {
   }
 }
 
+/** 离线页面白名单：由 vue-router 把 PAGES 的路径转换成正则。Workbox 匹配的是路径加参数，所以允许后面带参数 */
+function offlinePages(): RegExp[] {
+  const routes = Object.values(PAGES).map((path) => ({ path, redirect: '/' }))
+  return createRouterMatcher(routes, {})
+    .getRoutes()
+    // 首页带参数时可能是登录回调，仍然访问网络
+    .map(({ re, record }) => (record.path === PAGES.shelf ? re : new RegExp(re.source.replace(/\$$/, '(?:\\?|$)'), re.flags)))
+}
+
 // 开发时把 /api 代理到后端（默认 18080，可用 LEGADO_API 覆盖）
 const api = process.env.LEGADO_API || 'http://127.0.0.1:18080'
 
@@ -86,9 +97,11 @@ export default defineConfig({
         // iOS 启动图只在添加到主屏幕时读取，不预缓存
         globIgnores: ['**/hls-*.js', 'pdfjs/**', 'splash/**'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        // 页面路由离线时回退到 index.html；接口、开放接口文档和启动图检查页（splash/check.html）不走回退
+        // 只有 PAGES 里的页面用缓存的 index.html 打开，离线时也能用；其他地址一律访问网络。
+        // 前面有要求登录的反向代理（各种 ZTNA、SSO）时，登录回调被缓存的页面顶替就永远登录不上，而每家的地址都不一样，没法逐个排除。
+        // /proxy-login 不能加进 PAGES：它必须到达网络，才能触发反向代理的登录（见 api/http.ts）
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/openapi\//, /^\/splash\//],
+        navigateFallbackAllowlist: offlinePages(),
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {

@@ -5,6 +5,7 @@
 import { h, onBeforeUnmount, onMounted, watch } from 'vue'
 import { NButton, useMessage, useNotification } from 'naive-ui'
 import { useRegisterSW } from 'virtual:pwa-register/vue'
+import { goProxyLogin, onProxyLoginRequired } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { useOfflineStore } from '@/stores/offline'
 import { t } from '@/i18n'
@@ -113,6 +114,20 @@ watch(needRefresh, (v) => {
   })
 })
 
+// 前面的反向代理（各种 ZTNA、SSO）的登录过期了：由用户决定何时去登录，不登录也可以继续看已离线下载的书
+let proxyLoginNotice: NotificationHandle | null = null
+function showProxyLogin() {
+  if (proxyLoginNotice) return
+  proxyLoginNotice = notification.warning({
+    title: t('访问验证已过期'),
+    content: t('需要重新登录访问验证才能连接服务器。登录会重新加载页面，请先保存未保存的内容。'),
+    action: () => h(NButton, { size: 'small', type: 'primary', onClick: goProxyLogin }, () => t('去登录')),
+    onClose: () => {
+      proxyLoginNotice = null
+    },
+  })
+}
+
 async function sync(showMessage: boolean) {
   if (!auth.loggedIn) return
   const n = await offline.syncProgress()
@@ -140,11 +155,15 @@ function probe() {
 watch(
   () => offline.online,
   (on) => {
-    if (on) sync(true)
+    if (!on) return
+    proxyLoginNotice?.destroy()
+    proxyLoginNotice = null
+    sync(true)
   },
 )
 
 onMounted(() => {
+  onProxyLoginRequired(showProxyLogin)
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
   document.addEventListener('visibilitychange', onVisible)
