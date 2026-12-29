@@ -111,6 +111,11 @@ a {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
+/* 表格里被截断的文字的提示：手机上不能比屏幕宽。其他提示用 components/AppTooltip.vue */
+.n-tooltip {
+  max-width: calc(100vw - 24px);
+}
+
 @media (max-width: 767px) {
   :root {
     /* 悬浮底栏：高 60px，离底边 max(10px, 安全区 - 6px)，再留 16px 空隙 */

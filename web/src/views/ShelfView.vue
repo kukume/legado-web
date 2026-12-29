@@ -2,7 +2,7 @@
 import { computed, h, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  NButton, NDropdown, NEmpty, NIcon, NInput, NModal, NSelect, NSpin, NTabs, NTab, NBadge, NTooltip,
+  NButton, NDropdown, NEmpty, NIcon, NInput, NModal, NSelect, NSpin, NTabs, NTab, NBadge,
   NRadioGroup, NRadioButton, NAlert, NTag, NSpace, NCheckbox, useDialog, useMessage,
 } from 'naive-ui'
 import Sortable from 'sortablejs'
@@ -10,6 +10,7 @@ import {
   RefreshOutline, SearchOutline, GridOutline, ListOutline, EllipsisVertical, CloudUploadOutline, SwapVerticalOutline,
   CheckboxOutline, CheckmarkCircle,
 } from '@vicons/ionicons5'
+import AppTooltip from '@/components/AppTooltip.vue'
 import BookCover from '@/components/BookCover.vue'
 import LocalBookUpload from '@/components/LocalBookUpload.vue'
 import { groupApi, shelfApi } from '@/api'
@@ -455,18 +456,18 @@ const icon = (c: any) => () => h(NIcon, null, { default: () => h(c) })
         <n-radio-button value="grid"><n-icon :component="GridOutline" /></n-radio-button>
         <n-radio-button value="list"><n-icon :component="ListOutline" /></n-radio-button>
       </n-radio-group>
-      <n-tooltip>
+      <app-tooltip>
         <template #trigger>
           <n-button size="small" :loading="refreshing" :render-icon="icon(RefreshOutline)" @click="refreshAll" />
         </template>
         {{ t('更新全部书籍目录') }}
-      </n-tooltip>
-      <n-tooltip v-if="localInfo?.enabled && !offlineMode">
+      </app-tooltip>
+      <app-tooltip v-if="localInfo?.enabled && !offlineMode">
         <template #trigger>
           <n-button size="small" :render-icon="icon(CloudUploadOutline)" @click="showUpload = true">{{ t('导入') }}</n-button>
         </template>
         {{ t('导入本地书籍（EPUB、TXT、MOBI、AZW3、UMD、PDF，也可以直接拖到书架上）') }}
-      </n-tooltip>
+      </app-tooltip>
     </div>
 
     <div class="groups">

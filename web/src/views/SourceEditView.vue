@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import HelpTip from '@/components/HelpTip.vue'
 import { goBack } from '@/utils/navigation'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  NButton, NCheckbox, NIcon, NInput, NInputNumber, NRadioButton, NRadioGroup, NSelect, NSpace, NSwitch, NTabs, NTabPane, NTag, NTooltip,
+  NButton, NCheckbox, NIcon, NInput, NInputNumber, NRadioButton, NRadioGroup, NSelect, NSpace, NSwitch, NTabs, NTabPane, NTag,
   useMessage,
 } from 'naive-ui'
 import { ArrowBackOutline, PlayOutline, StopOutline, SaveOutline, CopyOutline } from '@vicons/ionicons5'
@@ -357,7 +358,7 @@ const typeOptions = [
             <div v-for="f in g.fields" :key="f.key" class="field">
               <label>
                 {{ f.label }}
-                <n-tooltip v-if="f.hint"><template #trigger><span class="hint">?</span></template>{{ f.hint }}</n-tooltip>
+                <help-tip v-if="f.hint">{{ f.hint }}</help-tip>
               </label>
               <n-input
                 :value="getVal(g.obj, f.key)"
@@ -489,18 +490,6 @@ const typeOptions = [
   font-size: 13px;
   padding-top: 4px;
   color: var(--app-text-2);
-}
-
-.hint {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  line-height: 14px;
-  text-align: center;
-  font-size: 10px;
-  border-radius: 50%;
-  border: 1px solid var(--app-text-2);
-  cursor: help;
 }
 
 .mono :deep(textarea),
