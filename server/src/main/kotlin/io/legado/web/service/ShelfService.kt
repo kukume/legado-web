@@ -22,6 +22,7 @@ import io.legado.web.db.Bookmarks
 import io.legado.web.db.Books
 import io.legado.web.db.ChapterContents
 import io.legado.web.db.Chapters
+import io.legado.web.db.SourceContents
 import io.legado.web.db.dbQuery
 import io.legado.web.engine.runEngine
 import kotlinx.coroutines.sync.Mutex
@@ -875,7 +876,10 @@ class ShelfService(
 
     suspend fun clearCache(user: UserPrincipal, bookId: Long) {
         bookRow(user, bookId)
-        dbQuery { ChapterContents.deleteWhere { ChapterContents.bookId eq bookId } }
+        dbQuery {
+            ChapterContents.deleteWhere { ChapterContents.bookId eq bookId }
+            SourceContents.deleteWhere { SourceContents.bookId eq bookId }
+        }
     }
 
     /**
@@ -992,13 +996,14 @@ class ShelfService(
         Books.deleteWhere { Books.id inList ids }
         Chapters.deleteWhere { Chapters.bookId inList ids }
         ChapterContents.deleteWhere { ChapterContents.bookId inList ids }
+        SourceContents.deleteWhere { SourceContents.bookId inList ids }
         Bookmarks.deleteWhere { Bookmarks.bookId inList ids }
         AiSummaries.deleteWhere { AiSummaries.bookId inList ids }
         io.legado.web.db.BookHighlights.deleteWhere { io.legado.web.db.BookHighlights.bookId inList ids }
     }
 
     /**
-     * 换源：用新书源的书替换当前书籍，保留阅读进度
+     * 换源：用新书源的书替换当前书籍，保留阅读进度。以前在新书源里缓存过的正文继续使用
      */
     suspend fun changeSource(user: UserPrincipal, bookId: Long, req: OpenBookRequest): BookDto =
         // 与更新目录互斥：否则更新目录可能在换源之后把旧书源的目录写回来
@@ -1055,9 +1060,11 @@ class ShelfService(
                 it[durChapterTitle] = newBook.durChapterTitle
                 it[durChapterPos] = 0
             }
+            SourceContentCache.save(bookId, row[Books.bookUrl])
             ChapterContents.deleteWhere { ChapterContents.bookId eq bookId }
             AiSummaries.deleteWhere { AiSummaries.bookId eq bookId }
             saveChapters(bookId, chapters)
+            SourceContentCache.restore(bookId, newBook.bookUrl)
         }
         return getBook(user, bookId)
     }
