@@ -1,10 +1,12 @@
 package io.legado.web.routes
 
-import io.ktor.server.application.ApplicationCall
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.defaultForFileExtension
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.header
 import io.ktor.server.response.respondRedirect
@@ -27,11 +29,17 @@ import io.legado.web.auth.UserPrincipal
 import io.legado.web.auth.user
 import io.legado.web.service.ApiKeyService
 import io.legado.web.service.BookDto
+import io.legado.web.service.BookHighlightService
+import io.legado.web.service.BookmarkService
 import io.legado.web.service.ChapterDto
 import io.legado.web.service.ProgressEvents
 import io.legado.web.service.ReadingStatsService
 import io.legado.web.service.ReviewService
+import io.legado.web.service.SaveBookmarkRequest
+import io.legado.web.service.SaveHighlightRequest
 import io.legado.web.service.ShelfService
+import io.legado.web.service.UpdateBookmarkRequest
+import io.legado.web.service.UpdateHighlightRequest
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.install
 import io.ktor.server.sse.heartbeat
@@ -149,11 +157,32 @@ private fun Parameters.reviewPage(): Int {
 private fun ApplicationCall.reviewIndex(): Int = intParam("index").takeIf { it >= 0 }
     ?: throw BadRequestException("index 不能为负数")
 
+private fun JsonElement.numberText(): String? =
+    if (isJsonPrimitive && asJsonPrimitive.isNumber) asString else null
+
+// 网页端请求类型有默认值，Gson 从 JSON 树读取整数时还会截断小数。写入前先校验必填项和类型。
+private suspend inline fun <reified T : Any> ApplicationCall.annotationBody(vararg required: String): T {
+    val body = receive<JsonObject>()
+    if (required.any { !body.has(it) }) throw BadRequestException("请求体无效")
+    for ((name, value) in body.entrySet()) {
+        val valid = when (name) {
+            "chapterIndex", "chapterPos", "chapterPosEnd" -> value.numberText()?.toIntOrNull() != null
+            "chapterName", "bookText", "content", "style", "note" -> value.isJsonPrimitive && value.asJsonPrimitive.isString
+            "ids" -> value.isJsonArray && value.asJsonArray.all { it.numberText()?.toLongOrNull() != null }
+            else -> true
+        }
+        if (!valid) throw BadRequestException("参数 $name 无效")
+    }
+    return compactGson.fromJson(body, T::class.java)
+}
+
 fun Route.openApiRoutes(
     apiKeyService: ApiKeyService,
     shelfService: ShelfService,
     statsService: ReadingStatsService,
     reviewService: ReviewService,
+    bookmarkService: BookmarkService,
+    highlightService: BookHighlightService,
 ) {
 
     openApiDocs()
@@ -234,6 +263,57 @@ fun Route.openApiRoutes(
                     authorSay = content.authorSay,
                 )
             )
+        }
+
+        // 书签使用章内比例，手动划线使用正文字符偏移。两者都不读取正文或改变进度。
+        get("/books/{id}/bookmarks") {
+            val user = call.apiUser()
+            call.respond(bookmarkService.list(user.id, call.longParam("id")))
+        }
+        post("/books/{id}/bookmarks") {
+            val user = call.apiUser()
+            val id = call.longParam("id")
+            call.respond(bookmarkService.add(user.id, id, call.annotationBody<SaveBookmarkRequest>("chapterIndex")))
+        }
+        put("/bookmarks/{id}") {
+            val user = call.apiUser()
+            bookmarkService.update(user.id, call.longParam("id"), call.annotationBody<UpdateBookmarkRequest>("content"))
+            call.respond(OkResponse())
+        }
+        post("/bookmarks/delete") {
+            val user = call.apiUser()
+            bookmarkService.delete(user.id, call.annotationBody<IdsRequest>("ids").ids)
+            call.respond(OkResponse())
+        }
+
+        get("/books/{id}/highlights") {
+            val user = call.apiUser()
+            call.respond(highlightService.list(user.id, call.longParam("id")))
+        }
+        post("/books/{id}/highlights") {
+            val user = call.apiUser()
+            val id = call.longParam("id")
+            val req = call.annotationBody<SaveHighlightRequest>("chapterIndex", "chapterPos", "chapterPosEnd", "bookText")
+            call.respond(highlightService.add(user.id, id, req))
+        }
+        put("/highlights/{id}") {
+            val user = call.apiUser()
+            val id = call.longParam("id")
+            val req = call.annotationBody<UpdateHighlightRequest>()
+            val start = req.chapterPos
+            val end = req.chapterPosEnd
+            if (start != null || end != null) {
+                if (start == null || end == null || start < 0 || end <= start) throw BadRequestException("位置无效")
+            } else if (req.style == null && req.note == null) {
+                throw BadRequestException("请求体无效")
+            }
+            highlightService.update(user.id, id, req)
+            call.respond(OkResponse())
+        }
+        post("/highlights/delete") {
+            val user = call.apiUser()
+            highlightService.delete(user.id, call.annotationBody<IdsRequest>("ids").ids)
+            call.respond(OkResponse())
         }
 
         // 段评和章评使用绝对章节序号，不读取正文、不更新阅读进度。

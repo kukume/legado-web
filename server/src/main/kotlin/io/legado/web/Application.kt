@@ -284,7 +284,7 @@ fun Application.module() {
         sourceRoutes(sourceService, configService, searchService, subscriptionService, io.legado.web.service.SourceCheckService(sourceService, settingService))
         shelfRoutes(shelfService, searchService, replaceService, proxyService, configService, reviewService, localBookService)
         aiRoutes(aiService)
-        openApiRoutes(apiKeyService, shelfService, readingStatsService, reviewService)
+        openApiRoutes(apiKeyService, shelfService, readingStatsService, reviewService, bookmarkService, bookHighlightService)
         backupRoutes(backupService, webDavService)
         webDavBookRoutes(webDavService, localBookService, shelfService)
         mediaRoutes(audioService, ttsService, io.legado.web.service.FontService(appSettings.dataDir))
