@@ -139,9 +139,11 @@ export const sourceApi = {
     http.post<ImportResult>('/api/sources/import-url', { url, isPublic }),
   /** 下载链接里的书源并列出新增 / 更新 / 已有，勾选后用 importText 导入 */
   importPreview: (url: string) => http.post<ImportPreviewItem[]>('/api/sources/import-preview', { url }),
-  create: (source: string, isPublic?: boolean) => http.post<{ id: number }>('/api/sources', { source, isPublic }),
-  save: (id: number, source: string, isPublic?: boolean) =>
-    http.put<{ id: number }>(`/api/sources/${id}`, { source, isPublic }),
+  /** 已有相同地址的书源时返回 409，确认后带上 overwrite 重新提交 */
+  create: (source: string, isPublic?: boolean, overwrite = false) =>
+    http.post<{ id: number }>('/api/sources', { source, isPublic, overwrite }),
+  save: (id: number, source: string, isPublic?: boolean, overwrite = false) =>
+    http.put<{ id: number }>(`/api/sources/${id}`, { source, isPublic, overwrite }),
   remove: (id: number) => http.del(`/api/sources/${id}`),
   batch: (ids: number[], action: string, value?: string) =>
     http.post('/api/sources/batch', { ids, action, value }),
@@ -329,6 +331,8 @@ export interface ReviewItem {
   avatar: string | null
   name: string | null
   replyToName: string | null
+  /** 回复的是哪条评论的 id */
+  replyToId: string | null
   badges: string[]
   content: string | null
   imageUrl: string | null

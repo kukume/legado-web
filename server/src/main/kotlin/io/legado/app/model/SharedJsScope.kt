@@ -4,9 +4,11 @@ import io.legado.app.utils.LruCache
 import com.google.gson.reflect.TypeToken
 import com.script.CompiledScript
 import com.script.ScriptBindings
+import com.script.SharedGlobalStateHandle
 import com.script.rhino.RhinoScriptEngine
 import io.legado.app.constant.AppLog
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.help.engine.EngineContext
 import io.legado.app.help.http.newCallStrResponse
 import io.legado.app.help.http.okHttpClient
 import io.legado.app.utils.ACache
@@ -31,9 +33,14 @@ object SharedJsScope {
     private val cacheFolder by lazy { File(io.legado.app.help.engine.Engine.cacheDir, "shareJs") }
     private val aCache by lazy { ACache.get(cacheFolder) }
 
-    private val scopeMap = LruCache<String, WeakReference<ScriptBindings>>(16)
-    private val scopeLock = Any()
-    private val scopeCreationLocks = ConcurrentHashMap<String, ScopeCreationLock>()
+    /** 正在下载的远程 jsLib 文件；刷新后旧的下载不再写入缓存 */
+    private val downloads = HashMap<String, Lazy<Result<String>>>()
+    private val downloadLock = Any()
+
+    /** 编译结果按脚本内容缓存：每个用户的每个书源各运行一次 jsLib，但不必重复编译 */
+    private val compiledLibraries = object : LruCache<String, Lazy<CompiledScript>>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Lazy<CompiledScript>) = maxOf(64 * 1024, key.length)
+    }
     private const val CRYPTO_JS_ASSET = "scripts/cryptojs.min.js"
     private const val SECURE_RANDOM_BINDING = "__legadoSecureRandomInt"
 
@@ -100,62 +107,48 @@ object SharedJsScope {
         return true
     }
 
-    fun getScope(jsLib: String?, coroutineContext: CoroutineContext?): ScriptBindings? {
-        if (jsLib.isNullOrBlank()) {
-            return null
-        }
-        val key = MD5Utils.md5Encode(jsLib)
-        getCachedScope(key)?.let { return it }
-        val creationLock = acquireScopeCreationLock(scopeCreationLocks, key)
-        try {
-            return synchronized(creationLock.monitor) {
-                getCachedScope(key) ?: createScope().also { scope ->
-                    installCryptoJs(scope, coroutineContext)
-                    evaluateJsLib(jsLib, scope, coroutineContext)
-                    preventExtensions(scope)
-                    synchronized(scopeLock) {
-                        scopeMap.put(key, WeakReference(scope))
-                    }
-                }
+    /** [state] 为当前用户、当前书源的共享状态：不同用户、不同书源的 jsLib 对象和变量互不影响 */
+    fun getScope(
+        jsLib: String?,
+        coroutineContext: CoroutineContext?,
+        state: SharedGlobalStateHandle,
+    ): ScriptBindings? {
+        if (jsLib.isNullOrBlank()) return null
+        return state.getOrCreateLibrary {
+            createScope().also { scope ->
+                installCryptoJs(scope, coroutineContext)
+                evaluateJsLib(jsLib, scope, coroutineContext)
+                preventExtensions(scope)
             }
-        } finally {
-            releaseScopeCreationLock(scopeCreationLocks, key, creationLock)
         }
     }
 
+    /** 刷新 jsLib：重新下载远程文件，并清除当前用户用到它的书源的状态（其他用户正在使用的不受影响） */
     fun remove(jsLib: String?) {
-        if (jsLib.isNullOrBlank()) {
-            return
-        }
-        val key = MD5Utils.md5Encode(jsLib)
-        val creationLock = acquireScopeCreationLock(scopeCreationLocks, key)
-        try {
-            synchronized(creationLock.monitor) {
-                parseJsLibMap(jsLib)?.values?.forEach { value ->
-                    if (value.isAbsUrl()) {
-                        val fileName = MD5Utils.md5Encode(value)
-                        aCache.remove(fileName)
-                    }
-                }
-                synchronized(scopeLock) {
-                    scopeMap.remove(key)
-                }
-                ScriptBindings.removeSharedGlobalStates("$key:")
+        if (jsLib.isNullOrBlank()) return
+        val files = libraryFiles(jsLib)
+        synchronized(downloadLock) {
+            files.forEach { file ->
+                downloads.remove(file)
+                aCache.remove(file)
             }
-        } finally {
-            releaseScopeCreationLock(scopeCreationLocks, key, creationLock)
+        }
+        val prefix = stateKeyPrefix(jsLib)
+        val user = userKey()
+        ScriptBindings.removeSharedGlobalStates { key, used ->
+            key.startsWith(prefix) || (user in key && used.any { it in files })
         }
     }
 
-    private fun getCachedScope(key: String): ScriptBindings? {
-        return synchronized(scopeLock) {
-            val reference = scopeMap[key] ?: return@synchronized null
-            reference.get() ?: run {
-                scopeMap.remove(key)
-                null
-            }
-        }
-    }
+    private fun userKey() = ":u${EngineContext.currentUserId}:"
+
+    /** 共享状态的键：jsLib + 用户，后面再加书源 */
+    internal fun stateKeyPrefix(jsLib: String) = MD5Utils.md5Encode(jsLib) + userKey()
+
+    internal fun libraryFiles(jsLib: String): Set<String> =
+        parseJsLibMap(jsLib)?.values.orEmpty()
+            .filter { it.isAbsUrl() }
+            .mapTo(mutableSetOf()) { MD5Utils.md5Encode(it) }
 
     private fun <K : Any> acquireScopeCreationLock(
         locks: ConcurrentHashMap<K, ScopeCreationLock>,
@@ -237,26 +230,48 @@ object SharedJsScope {
         if (jsMap != null) {
             jsMap.values.forEach { value ->
                 if (value.isAbsUrl()) {
-                    val fileName = MD5Utils.md5Encode(value)
-                    var js = aCache.getAsString(fileName)
-                    if (js == null) {
-                        js = runBlocking {
-                            okHttpClient.newCallStrResponse {
-                                url(value)
-                            }.body
-                        }
-                        if (js != null) {
-                            aCache.put(fileName, js)
-                        } else {
-                            throw NoStackTraceException("下载jsLib-${value}失败")
-                        }
-                    }
-                    RhinoScriptEngine.eval(js, scope, coroutineContext)
+                    evaluateLibrary(loadRemoteLibrary(value), scope, coroutineContext)
                 }
             }
         } else {
-            RhinoScriptEngine.eval(jsLib, scope, coroutineContext)
+            evaluateLibrary(jsLib, scope, coroutineContext)
         }
+    }
+
+    private fun evaluateLibrary(js: String, scope: ScriptBindings, coroutineContext: CoroutineContext?) {
+        // 含 let / const 的旧写法要结合作用域里已有的声明转换，不能用缓存的编译结果
+        if ("let" in js || "const" in js) {
+            RhinoScriptEngine.eval(js, scope, coroutineContext)
+            return
+        }
+        val script = synchronized(compiledLibraries) {
+            compiledLibraries[js] ?: lazy { RhinoScriptEngine.compile(js) }.also { compiledLibraries.put(js, it) }
+        }
+        script.value.eval(scope, coroutineContext)
+    }
+
+    private fun loadRemoteLibrary(address: String): String {
+        val file = MD5Utils.md5Encode(address)
+        val download = synchronized(downloadLock) {
+            aCache.getAsString(file)?.let { return it }
+            downloads.getOrPut(file) {
+                lazy {
+                    runCatching {
+                        runBlocking { okHttpClient.newCallStrResponse { url(address) }.body }
+                            ?: throw NoStackTraceException("下载jsLib-${address}失败")
+                    }
+                }
+            }
+        }
+        // 下载时不占用锁。期间刷新过的话 downloads 里已经不是这一次，结果只给当前调用者
+        val result = download.value
+        synchronized(downloadLock) {
+            if (downloads[file] === download) {
+                downloads.remove(file)
+                result.onSuccess { aCache.put(file, it) }
+            }
+        }
+        return result.getOrThrow()
     }
 
     private fun parseJsLibMap(jsLib: String): Map<String, String>? {

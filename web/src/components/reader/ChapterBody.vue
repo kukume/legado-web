@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NButton, NSpin } from 'naive-ui'
-import type { ContentImage } from '@/utils/content'
+import type { ContentImage, Paragraph } from '@/utils/content'
 import { pdfPageOf } from '@/utils/pdf'
 import PdfPage from './PdfPage.vue'
 import AuthorSayCard from './AuthorSayCard.vue'
@@ -48,6 +48,8 @@ const props = defineProps<{
   marks?: Map<number, Mark[]>
 }>()
 
+const isRow = (p?: Paragraph) => p?.type === 'text' && !!p.row
+
 /** 段内有小图时文字分成几块：每块对应的标注 */
 function partMarks(i: number, parts: InlinePart[], j: number): Mark[] | undefined {
   const m = props.marks?.get(i)
@@ -83,7 +85,8 @@ defineEmits<{
     <n-button v-if="scrollMode" size="small" @click.stop="$emit('changeSource')">{{ t('换源') }}</n-button>
   </div>
   <template v-for="(p, i) in seg.paras" :key="i">
-    <p v-if="p.type === 'text'" class="para" :data-para="`${seg.index}-${i}`"><template v-if="p.parts"><template v-for="(part, j) in p.parts" :key="j"><hl-text v-if="'text' in part" :text="part.text" :hl="hl" :marks="partMarks(i, p.parts, j)" /><img v-else class="inline-img" :class="{ clickable: part.img.clickable }" :src="imgSrc(part.img.display)" alt="" @click="$emit('imgTap', $event, part.img)" /></template></template><hl-text v-else :text="p.text" :hl="hl" :marks="marks?.get(i)" /><span v-if="p.last && reviewCount(seg.index, p.pn)" class="review-badge" @click.stop="$emit('review', p.pn, p.text)">{{ fmtReview(reviewCount(seg.index, p.pn)) }}</span></p>
+    <p v-if="p.type === 'text' && p.row" class="para row" :class="{ head: p.row.header, first: !isRow(seg.paras[i - 1]), last: !isRow(seg.paras[i + 1]) }" :style="{ '--cols': p.row.columns }" :data-para="`${seg.index}-${i}`"><span class="sep">{{ p.text[0] }}</span><template v-for="(c, j) in p.row.cells" :key="j"><span class="cell" :class="{ full: p.row.cells.length === 1 }"><hl-text :text="c.text" :hl="hl" :marks="shiftMarks(marks?.get(i), c.start, c.text.length)" /></span><span class="sep">{{ p.text[0] }}</span></template></p>
+    <p v-else-if="p.type === 'text'" class="para" :data-para="`${seg.index}-${i}`"><template v-if="p.parts"><template v-for="(part, j) in p.parts" :key="j"><hl-text v-if="'text' in part" :text="part.text" :hl="hl" :marks="partMarks(i, p.parts, j)" /><img v-else class="inline-img" :class="{ clickable: part.img.clickable }" :src="imgSrc(part.img.display)" alt="" @click="$emit('imgTap', $event, part.img)" /></template></template><hl-text v-else :text="p.text" :hl="hl" :marks="marks?.get(i)" /><span v-if="p.last && reviewCount(seg.index, p.pn)" class="review-badge" @click.stop="$emit('review', p.pn, p.text)">{{ fmtReview(reviewCount(seg.index, p.pn)) }}</span></p>
     <pdf-page
       v-else-if="pdfBookId && pdfPageOf(p.img.display) !== null"
       :book-id="pdfBookId"
@@ -145,6 +148,51 @@ defineEmits<{
   text-indent: var(--r-indent);
   text-align: justify;
   word-break: break-word;
+}
+
+/* 本地书籍的表格：每行一个段落，各列等宽 */
+.para.row {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  margin: 0;
+  text-indent: 0;
+  text-align: left;
+  font-size: 0.9em;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top: 0;
+  break-inside: avoid;
+}
+
+.para.row.first {
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.para.row.last {
+  margin-bottom: var(--r-para-gap);
+}
+
+.para.row.head {
+  font-weight: 600;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.para.row .cell {
+  padding: 0.15em 0.5em;
+  overflow-wrap: anywhere;
+}
+
+.para.row .cell + .sep + .cell {
+  border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.para.row .cell.full {
+  grid-column: 1 / -1;
+}
+
+/* 分隔符不显示，但保留在文字里：选中、标注按段内字数定位 */
+.para.row .sep {
+  position: absolute;
+  font-size: 0;
 }
 
 /* 高亮规则匹配的文字（颜色等样式由规则决定，见 utils/highlight） */

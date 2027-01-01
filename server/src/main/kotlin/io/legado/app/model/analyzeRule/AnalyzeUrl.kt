@@ -27,10 +27,12 @@ import io.legado.app.help.http.StrResponse
 import io.legado.app.help.http.addHeaders
 import io.legado.app.help.http.get
 import io.legado.app.help.http.getProxyClient
+import io.legado.app.help.http.isProxyOption
 import io.legado.app.help.http.newCallResponse
 import io.legado.app.help.http.limitedBytes
 import io.legado.app.help.http.newCallStrResponse
 import io.legado.app.help.http.postForm
+import io.legado.app.help.http.proxyOption
 import io.legado.app.help.http.postJson
 import io.legado.app.help.http.postMultipart
 import io.legado.app.help.source.getShareScope
@@ -106,7 +108,7 @@ class AnalyzeUrl(
     private var encodedQuery: String? = null
     private var charset: String? = null
     private var method = RequestMethod.GET
-    private var proxy: String? = null
+    private val proxy: String?
     private var readTimeoutMs: Long? = readTimeout
     private var callTimeoutMs: Long? = callTimeout
     private var urlTimeoutConfigured: Boolean = false
@@ -129,14 +131,12 @@ class AnalyzeUrl(
         coroutineContext = coroutineContext.minusKey(ContinuationInterceptor)
         val urlMatcher = paramPattern.matcher(baseUrl)
         if (urlMatcher.find()) baseUrl = baseUrl.substring(0, urlMatcher.start())
-        (headerMapF ?: runScriptWithContext(coroutineContext) {
+        val initialHeaders = headerMapF ?: runScriptWithContext(coroutineContext) {
             source?.getHeaderMap(hasLoginHeader && isLoginHeaderSite(mUrl))
-        })?.let {
-            headerMap.putAll(it)
-            if (it.containsKey("proxy")) {
-                proxy = it["proxy"]
-                headerMap.remove("proxy")
-            }
+        }
+        proxy = proxyOption(initialHeaders)
+        initialHeaders?.forEach { (name, value) ->
+            if (!isProxyOption(name)) headerMap[name] = value
         }
         initUrl()
         val sourceKey = source?.getKey()
@@ -419,7 +419,7 @@ class AnalyzeUrl(
             bindings["infoMap"] = infoMap
         }
         val sharedGlobalStateKey = source?.getSharedGlobalStateKey()
-        val sharedScope = source?.getShareScope(coroutineContext)
+        val sharedScope = source?.getShareScope(coroutineContext, sharedGlobalStateKey)
             ?: SharedJsScope.getCryptoScope(source ?: this, coroutineContext)
         val scope = if (sharedScope == null) {
             RhinoScriptEngine.getRuntimeScope(bindings)

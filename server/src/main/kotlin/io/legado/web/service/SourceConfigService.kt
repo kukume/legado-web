@@ -1,6 +1,7 @@
 package io.legado.web.service
 
 import io.legado.web.security.ScriptUrls
+import io.legado.app.help.source.getBookType
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.help.http.CookieStore
 import java.io.StringReader
@@ -554,6 +555,16 @@ class SourceConfigService(private val sourceService: SourceService) {
             Debug.log(source.bookSourceUrl, "︾开始解析")
             try {
                 when {
+                    // 先判断 ++ / --：后面的链接里可能含有 ::，不能当成发现页
+                    key.startsWith("++") -> tocDebug(source, directDebugBook(source, key.substring(2)))
+                    key.startsWith("--") -> {
+                        val url = key.substring(2)
+                        val book = directDebugBook(source, url)
+                        val chapter = BookChapter(url = url, title = "调试", baseUrl = url, bookUrl = book.bookUrl)
+                        // 调试用的临时章节，脚本修改它时不写入书架
+                        chapter.deferUpdates = true
+                        contentDebug(source, book, chapter, null)
+                    }
                     key.isAbsUrl() -> {
                         val book = Book(bookUrl = key, origin = source.bookSourceUrl, originName = source.bookSourceName)
                         infoDebug(source, book)
@@ -564,15 +575,6 @@ class SourceConfigService(private val sourceService: SourceService) {
                         val books = WebBook.exploreBookAwait(source, url, 1)
                         Debug.log(source.bookSourceUrl, "︽发现页解析完成")
                         books.firstOrNull()?.let { infoDebug(source, it.toBook()) }
-                    }
-                    key.startsWith("++") -> {
-                        val book = Book(bookUrl = key.substring(2), tocUrl = key.substring(2), origin = source.bookSourceUrl)
-                        tocDebug(source, book)
-                    }
-                    key.startsWith("--") -> {
-                        val book = Book(bookUrl = key.substring(2), origin = source.bookSourceUrl)
-                        val chapter = BookChapter(url = key.substring(2), title = "调试", baseUrl = key.substring(2))
-                        contentDebug(source, book, chapter, null)
                     }
                     else -> {
                         Debug.log(source.bookSourceUrl, "︾开始解析搜索页")
@@ -596,6 +598,12 @@ class SourceConfigService(private val sourceService: SourceService) {
             }
         }
     }
+
+    /** 直接调试目录、正文时没有搜索和详情页提供书籍信息：补上脚本会用到的字段 */
+    private fun directDebugBook(source: BookSource, url: String) = Book(
+        bookUrl = url, tocUrl = url, origin = source.bookSourceUrl, originName = source.bookSourceName,
+        originOrder = source.customOrder, name = "调试", type = source.getBookType(),
+    )
 
     private suspend fun infoDebug(source: BookSource, book: Book) {
         Debug.log(source.bookSourceUrl, "︾开始解析详情页")

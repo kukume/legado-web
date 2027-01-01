@@ -694,6 +694,7 @@ components:
         avatar: { type: string, nullable: true }
         name: { type: string, nullable: true }
         replyToName: { type: string, nullable: true }
+        replyToId: { type: string, nullable: true, description: 回复的是哪条评论的 id，书源没有返回时为 null }
         badges:
           type: array
           items: { type: string }

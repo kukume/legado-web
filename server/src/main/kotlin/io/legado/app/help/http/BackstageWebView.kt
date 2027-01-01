@@ -36,7 +36,7 @@ class BackstageWebView(
                     url = url,
                     html = html,
                     javaScript = javaScript,
-                    headerMap = headerMap,
+                    headerMap = webPageHeaders(headerMap),
                     sourceRegex = sourceRegex,
                     overrideUrlRegex = overrideUrlRegex,
                     delayTime = delayTime,
@@ -53,8 +53,8 @@ class BackstageWebView(
             return StrResponse(url ?: "http://localhost/", html)
         }
         val targetUrl = url ?: throw UnsupportedOnServerException("webView 无 url 与 html")
-        return okHttpClient.newCallStrResponse {
-            headerMap?.let { addHeaders(it) }
+        return getProxyClient(proxyOption(headerMap)).newCallStrResponse {
+            headerMap?.let { h -> addHeaders(h.filterKeys { !isProxyOption(it) }) }
             url(targetUrl)
         }
     }

@@ -19,6 +19,8 @@ data class ReviewItemDto(
     val avatar: String?,
     val name: String?,
     val replyToName: String?,
+    /** 回复的是哪条评论的 id，书源没有返回时为 null */
+    val replyToId: String?,
     val badges: List<String>,
     val content: String?,
     val imageUrl: String?,
@@ -64,7 +66,7 @@ class ReviewService(private val shelfService: ShelfService) {
         }
 
         private fun ReviewRuleParser.DetailItem.toDto(): ReviewItemDto = ReviewItemDto(
-            id, avatar, name, replyToName, badges, content, imageUrl, audioUrl, audioDuration, time, likeCount, replyCount,
+            id, avatar, name, replyToName, replyToId, badges, content, imageUrl, audioUrl, audioDuration, time, likeCount, replyCount,
             replies.map { it.toDto() },
         )
     }

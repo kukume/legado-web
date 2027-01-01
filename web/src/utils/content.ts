@@ -24,8 +24,17 @@ export type InlinePart = { text: string } | { img: ContentImage }
  */
 type ParagraphMeta = { pn: number; last: boolean }
 
+/** 表格的一行（本地书籍）：文字里保留分隔符，位置（标注、选中、朗读）与普通段落的算法相同 */
+export interface TableRow {
+  header: boolean
+  /** 表格的列数；只有一个单元格的行横跨所有列 */
+  columns: number
+  /** 各单元格及其在段落文字中的位置 */
+  cells: { text: string; start: number }[]
+}
+
 export type Paragraph =
-  | ({ type: 'text'; text: string; parts?: InlinePart[] } & ParagraphMeta)
+  | ({ type: 'text'; text: string; parts?: InlinePart[]; row?: TableRow } & ParagraphMeta)
   | ({ type: 'img'; src: string; img: ContentImage } & ParagraphMeta)
 
 /**
@@ -35,8 +44,11 @@ export type Paragraph =
 const imgRe = /<img[^>]*src="([^"]*(?:"[^>]+\})?)"[^>]*>/gi
 const paramRe = /\s*,\s*(?=\{)/
 
-/** 把书源返回的正文拆分为段落（文字 / 图片）；style 为 text 的图片留在所在段落中 */
-export function parseContent(content: string): Paragraph[] {
+/**
+ * 把书源返回的正文拆分为段落（文字 / 图片）；style 为 text 的图片留在所在段落中。
+ * tables：识别表格行（只用于本地书籍，网络书籍里的 │ 多是作者手画的方框）
+ */
+export function parseContent(content: string, tables = false): Paragraph[] {
   const result: Paragraph[] = []
   let pn = 0
   for (const rawLine of content.split(/\r?\n/)) {
@@ -78,7 +90,38 @@ export function parseContent(content: string): Paragraph[] {
     flush()
     if (result.length > lineStart) result[result.length - 1].last = true
   }
+  if (tables) markTables(result)
   return result
+}
+
+/** 服务器把 EPUB / MOBI 表格的每一行转成 │单元格│单元格│（表头用 ┃），见 LocalBookTable */
+function markTables(paras: Paragraph[]) {
+  const rowOf = (p: Paragraph): TableRow | null => {
+    if (p.type !== 'text' || p.parts || p.text.length < 2) return null
+    const sep = p.text[0]
+    if ((sep !== '│' && sep !== '┃') || !p.text.endsWith(sep)) return null
+    let start = 1
+    const cells = p.text.slice(1, -1).split(sep).map((text) => {
+      const cell = { text, start }
+      start += text.length + 1
+      return cell
+    })
+    return cells.length > 8 ? null : { header: sep === '┃', columns: cells.length, cells }
+  }
+  for (let i = 0; i < paras.length; i++) {
+    const rows: TableRow[] = []
+    for (let r = rowOf(paras[i]); r; r = i + rows.length < paras.length ? rowOf(paras[i + rows.length]) : null) rows.push(r)
+    const columns = Math.max(0, ...rows.map((r) => r.columns))
+    // 相邻的行列数一致（或只有一个横跨整行的单元格）才是表格
+    if (columns > 1 && rows.every((r) => r.columns === columns || r.columns === 1)) {
+      rows.forEach((r, k) => {
+        r.columns = columns
+        const p = paras[i + k]
+        if (p.type === 'text') p.row = r
+      })
+    }
+    if (rows.length) i += rows.length - 1
+  }
 }
 
 export function parseImage(src: string): ContentImage {

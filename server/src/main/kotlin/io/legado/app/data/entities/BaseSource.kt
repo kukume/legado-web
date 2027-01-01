@@ -423,7 +423,7 @@ interface BaseSource : JsExtensions {
             bindings.apply(bindingsConfig)
         }
         val sharedGlobalStateKey = getSharedGlobalStateKey()
-        val sharedScope = getShareScope() ?: SharedJsScope.getCryptoScope(this, null)
+        val sharedScope = getShareScope(null, sharedGlobalStateKey) ?: SharedJsScope.getCryptoScope(this, null)
         val scope = if (sharedScope == null) {
             RhinoScriptEngine.getRuntimeScope(bindings)
         } else {

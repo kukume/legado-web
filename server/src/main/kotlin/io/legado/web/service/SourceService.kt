@@ -14,6 +14,7 @@ import io.legado.app.model.jsSource.JsSourceConfig
 import io.legado.web.engine.runEngine
 import kotlin.coroutines.coroutineContext
 import io.legado.web.auth.BadRequestException
+import io.legado.web.auth.ConflictException
 import io.legado.web.auth.ForbiddenException
 import io.legado.web.auth.NotFoundException
 import io.legado.web.auth.UserPrincipal
@@ -27,6 +28,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -377,7 +379,8 @@ class SourceService(
     /**
      * 保存（新建或修改）书源
      */
-    suspend fun save(user: UserPrincipal, id: Long?, input: BookSource, isPublic: Boolean?): Long {
+    /** 保存书源。同一用户已有相同地址的另一个书源时，[overwrite] 为 false 抛出 [ConflictException]，由用户确认后覆盖 */
+    suspend fun save(user: UserPrincipal, id: Long?, input: BookSource, isPublic: Boolean?, overwrite: Boolean = false): Long {
         // 纯 JS 书源：以脚本为准重新解析配置，保留启用状态、排序等用户设置。
         // 解析会在引擎里执行脚本（在服务器上运行），只能由有“添加书源”权限的用户触发，且在执行脚本之前检查
         val src = if (input.isJsSource()) {
@@ -399,6 +402,7 @@ class SourceService(
                     .where { (BookSources.ownerId eq user.id) and (BookSources.url eq src.bookSourceUrl) }
                     .firstOrNull()
                 if (dup != null) {
+                    if (!overwrite) throw duplicateUrl(dup)
                     writeSource(dup[BookSources.id].value, src, isPublic?.takeIf { user.isAdmin })
                     dup[BookSources.id].value
                 } else {
@@ -408,10 +412,26 @@ class SourceService(
                 val row = BookSources.selectAll().where { BookSources.id eq id }.firstOrNull()
                     ?: throw NotFoundException("书源不存在")
                 if (!row.canEdit(user)) throw ForbiddenException("只能修改自己的书源")
+                // 地址改成了另一个书源的地址：确认后由正在编辑的书源取代它
+                val dup = BookSources.selectAll().where {
+                    (BookSources.ownerId eq row[BookSources.ownerId]) and (BookSources.url eq src.bookSourceUrl) and (BookSources.id neq id)
+                }.firstOrNull()
+                if (dup != null) {
+                    if (!overwrite) throw duplicateUrl(dup)
+                    removeSource(dup[BookSources.id].value)
+                }
                 writeSource(id, src, isPublic?.takeIf { user.isAdmin })
                 id
             }
         }
+    }
+
+    private fun duplicateUrl(row: ResultRow) = ConflictException("已有相同地址的书源「${row[BookSources.name]}」")
+
+    private fun removeSource(id: Long) {
+        BookSources.deleteWhere { BookSources.id eq id }
+        UserSourcePrefs.deleteWhere { UserSourcePrefs.sourceId eq id }
+        parsedCache.remove(id)
     }
 
     suspend fun delete(user: UserPrincipal, ids: List<Long>) {
@@ -419,9 +439,7 @@ class SourceService(
             ids.forEach { id ->
                 val row = BookSources.selectAll().where { BookSources.id eq id }.firstOrNull() ?: return@forEach
                 if (!row.canEdit(user)) throw ForbiddenException("只能删除自己的书源")
-                BookSources.deleteWhere { BookSources.id eq id }
-                UserSourcePrefs.deleteWhere { UserSourcePrefs.sourceId eq id }
-                parsedCache.remove(id)
+                removeSource(id)
             }
         }
     }

@@ -5,10 +5,10 @@
 `detailContentRule`、`replyContentRule` 可以返回普通文字，也可以返回 JSON（与 App 相同）：
 
 ```json
-{ "text": "评论文字", "img": "配图地址", "audio": "语音地址", "audioDuration": 12, "time": "3小时前", "likeCount": 12, "replyCount": 5, "replyToName": "被回复的人" }
+{ "text": "评论文字", "img": "配图地址", "audio": "语音地址", "audioDuration": 12, "time": "3小时前", "likeCount": 12, "replyCount": 5, "replyToName": "被回复的人", "replyToId": "被回复的评论 id" }
 ```
 
-所有字段都可以省略。没有返回 `likeCount` 时不显示点赞图标；点赞数只用于显示，不能点击。
+所有字段都可以省略。`replyToName` 和 `replyToId` 用于回复；有 `replyToId` 时，回复会排在它回复的那条后面，没有 `replyToName` 时自动补上对方的昵称。没有返回 `likeCount` 时不显示点赞图标；点赞数只用于显示，不能点击。
 
 ## 语音
 

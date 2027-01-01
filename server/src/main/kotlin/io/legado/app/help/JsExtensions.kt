@@ -23,6 +23,7 @@ import io.legado.app.help.source.shouldSuppressSourceNavigation
 import io.legado.app.help.source.VerificationResult
 import io.legado.app.help.engine.Engine
 import io.legado.app.help.engine.EngineContext
+import io.legado.app.help.engine.ScriptRequests
 import io.legado.app.exception.UnsupportedOnServerException
 import io.legado.app.model.BatchContentContext
 import io.legado.app.model.Debug
@@ -43,7 +44,6 @@ import io.legado.app.utils.mapAsync
 import io.legado.app.utils.parseUrl
 import io.legado.app.utils.stackTraceStr
 import io.legado.app.utils.toStringArray
-import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.toList
@@ -67,6 +67,7 @@ import java.util.Locale
 import java.util.SimpleTimeZone
 import java.util.UUID
 import java.util.zip.ZipInputStream
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -144,9 +145,10 @@ interface JsExtensions : JsEncodeUtils {
         EngineContext.current?.events?.add("refreshContent")
     }
 
+    /** 去掉调度器：脚本在线程里同步等待，带着原调度器的话线程占满时会互相等待 */
     private val context: CoroutineContext
-        get() = (rhinoContextOrNull?.coroutineContext ?: EmptyCoroutineContext) +
-            getSourceNavigationContext()
+        get() = ((rhinoContextOrNull?.coroutineContext ?: EmptyCoroutineContext) +
+            getSourceNavigationContext()).minusKey(ContinuationInterceptor)
 
     /**
      * 访问网络,返回String
@@ -187,7 +189,7 @@ interface JsExtensions : JsEncodeUtils {
                     coroutineContext = coroutineContext
                 )
                 analyzeUrl.getStrResponseAwait(skipRateLimit = skipRateLimit)
-            }.flowOn(IO).toList().toTypedArray()
+            }.flowOn(ScriptRequests).toList().toTypedArray()
         }
     }
 
@@ -207,7 +209,7 @@ interface JsExtensions : JsEncodeUtils {
                     callTimeout = timeout.toLong()
                 )
                 analyzeUrl.getStrResponseAwait(isTest = true, skipRateLimit = skipRateLimit)
-            }.flowOn(IO).toList().toTypedArray()
+            }.flowOn(ScriptRequests).toList().toTypedArray()
         }
     }
 

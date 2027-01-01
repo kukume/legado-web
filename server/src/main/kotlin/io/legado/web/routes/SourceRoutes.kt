@@ -30,7 +30,12 @@ import io.legado.web.service.SubscriptionService
 data class ImportUrlRequest(val url: String = "", val isPublic: Boolean = false)
 data class ImportTextRequest(val text: String = "", val isPublic: Boolean = false)
 data class BatchRequest(val ids: List<Long> = emptyList(), val action: String = "", val value: String? = null)
-data class SaveSourceRequest(val source: String = "", val isPublic: Boolean? = null)
+data class SaveSourceRequest(
+    val source: String = "",
+    val isPublic: Boolean? = null,
+    /** 已有相同地址的书源时，用户确认覆盖 */
+    val overwrite: Boolean = false,
+)
 data class LoginRequestBody(val info: Map<String, String> = emptyMap())
 data class ActionRequestBody(val action: String = "", val info: Map<String, String> = emptyMap(), val isLongClick: Boolean = false)
 data class LoginV2RenderBody(val state: String? = null)
@@ -96,14 +101,14 @@ fun Route.sourceRoutes(
                 val src = GSON.fromJsonObject<BookSource>(req.source).getOrElse {
                     throw BadRequestException("书源 JSON 格式错误: ${it.message}")
                 }
-                call.respond(mapOf("id" to sourceService.save(call.user, null, src, req.isPublic)))
+                call.respond(mapOf("id" to sourceService.save(call.user, null, src, req.isPublic, req.overwrite)))
             }
             put("/{id}") {
                 val req = call.receive<SaveSourceRequest>()
                 val src = GSON.fromJsonObject<BookSource>(req.source).getOrElse {
                     throw BadRequestException("书源 JSON 格式错误: ${it.message}")
                 }
-                call.respond(mapOf("id" to sourceService.save(call.user, call.longParam("id"), src, req.isPublic)))
+                call.respond(mapOf("id" to sourceService.save(call.user, call.longParam("id"), src, req.isPublic, req.overwrite)))
             }
             delete("/{id}") {
                 sourceService.delete(call.user, listOf(call.longParam("id")))

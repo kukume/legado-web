@@ -1,6 +1,7 @@
 package io.legado.app.help.http
 
 import io.legado.app.constant.AppConst
+import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.CacheManager
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.engine.EngineContext
@@ -17,6 +18,21 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+/** 请求头里的 proxy 是书源的代理设置，不是真正的请求头；兼容大小写和首尾空白 */
+fun isProxyOption(name: String?): Boolean = name?.trim().equals("proxy", ignoreCase = true)
+
+fun proxyOption(headers: Map<String, String?>?): String? {
+    val options = headers.orEmpty().filterKeys(::isProxyOption).values.map { it.orEmpty().trim() }.distinct()
+    if (options.size > 1) throw NoStackTraceException("请求头里有多个不同的 proxy")
+    return options.firstOrNull()?.takeIf { it.isNotEmpty() }
+}
+
+/** 交给网页（无头浏览器、远程浏览器）的请求头：去掉代理设置、代理认证和内部标记，避免发给目标网站 */
+fun webPageHeaders(headers: Map<String, String>?): Map<String, String> = headers.orEmpty().filterKeys { name ->
+    val key = name.trim().lowercase()
+    key != "proxy" && !key.startsWith("proxy-") && key != cookieJarHeader.lowercase()
+}
 
 private val proxyClientCache: ConcurrentHashMap<String, OkHttpClient> by lazy {
     ConcurrentHashMap()

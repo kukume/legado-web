@@ -10,6 +10,7 @@ import { reviewApi, type ReviewItem } from '@/api'
 import { proxyImage } from '@/api/http'
 import { compactNumber, t } from '@/i18n'
 import { dragSheet } from '@/utils/sheetDrag'
+import { threadReplies } from '@/utils/reviewThread'
 import ReviewText from '@/components/ReviewText.vue'
 import ReviewVoice from '@/components/ReviewVoice.vue'
 
@@ -146,7 +147,7 @@ function allReplies(item: ReviewItem, i: number) {
 }
 
 function visibleReplies(item: ReviewItem, i: number) {
-  const all = allReplies(item, i)
+  const all = threadReplies(item, allReplies(item, i))
   return expanded.value.has(key(item, i)) ? all : all.slice(0, 2)
 }
 

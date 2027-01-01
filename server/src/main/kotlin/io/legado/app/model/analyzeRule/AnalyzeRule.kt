@@ -911,7 +911,7 @@ class AnalyzeRule(
             localBindings["page"]?.let { bindings["page"] = it.toIntOrNull() ?: it }
         }
         val sharedGlobalStateKey = source?.getSharedGlobalStateKey()
-        val topScope: ScriptableObject? = source?.getShareScope(coroutineContext)
+        val topScope: ScriptableObject? = source?.getShareScope(coroutineContext, sharedGlobalStateKey)
             ?: topScopeRef?.get()
             ?: SharedJsScope.getCryptoScope(source ?: this, coroutineContext)
         val scope = if (topScope == null) {

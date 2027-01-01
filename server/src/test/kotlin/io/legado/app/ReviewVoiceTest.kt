@@ -28,6 +28,12 @@ class ReviewVoiceTest {
     }
 
     @Test
+    fun `解析被回复的评论标识`() {
+        assertEquals("42", parse("""{"text":"文字","replyToId":42}""")!!.replyToId)
+        assertEquals(null, parse("""{"text":"文字","replyToId":""}""")!!.replyToId)
+    }
+
+    @Test
     fun `没有语音时不返回秒数`() {
         assertEquals(null, parse("""{"text":"文字","audioDuration":12}""")!!.audioDuration)
     }

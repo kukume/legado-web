@@ -185,6 +185,17 @@ data class OpenBookRequest(
     val groupId: Long? = null,
 )
 
+/**
+ * 章数没变但部分章节换了地址（如防盗章替换成正文）：返回换掉的章数，书架据此提示更新。
+ * 地址全部变化一般是网站改了地址格式，或地址里带有每次不同的参数，不算更新
+ */
+internal fun replacedChapters(oldUrls: List<String>, chapters: List<BookChapter>): Int {
+    val content = chapters.filter { !it.isVolume }
+    if (content.size != oldUrls.size) return 0
+    val old = oldUrls.toHashSet()
+    return content.count { it.url !in old }.takeIf { it < content.size } ?: 0
+}
+
 class ShelfService(
     private val sourceService: SourceService,
     private val replaceService: ReplaceRuleService,
@@ -567,6 +578,11 @@ class ShelfService(
                 book.lastCheckCount = book.totalChapterNum - oldTotal
             }
             dbQuery {
+                if (book.totalChapterNum == oldTotal && row[Books.lastCheckCount] == 0) {
+                    val old = Chapters.select(Chapters.url)
+                        .where { (Chapters.bookId eq bookId) and (Chapters.isVolume eq false) }.map { it[Chapters.url] }
+                    book.lastCheckCount = replacedChapters(old, chapters)
+                }
                 Books.update({ Books.id eq bookId }) {
                     writeBook(it, book, progress = false)
                     it[fromOwnSource] = own

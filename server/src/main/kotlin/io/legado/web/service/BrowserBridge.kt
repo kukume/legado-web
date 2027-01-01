@@ -342,7 +342,7 @@ class BrowserBridge : SourceVerificationHelp.Handler {
             val [method, pageUrl, body, contentType] = analyzeUrl.browserRequest()
             RemoteBrowserManager.OpenRequest(
                 method = method, url = pageUrl, body = body, contentType = contentType,
-                headers = analyzeUrl.headerMap.toMap(),
+                headers = io.legado.app.help.http.webPageHeaders(analyzeUrl.headerMap),
                 cookie = BrowserCookies.forPage(EngineContext.currentUserId, pageUrl, CookieStore.getCookie(pageUrl)),
                 sourceUrl = source.getKey(),
             )

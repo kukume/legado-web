@@ -2,6 +2,7 @@ package io.legado.web.engine
 
 import io.legado.app.help.engine.DebugSink
 import io.legado.app.help.engine.EngineContext
+import io.legado.app.help.engine.ScriptEngineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -23,7 +24,8 @@ suspend fun <T> runEngine(
     block: suspend () -> T
 ): T = withContext(Dispatchers.IO + ctx) {
     if (ctx.clientId == null) ctx.clientId = coroutineContext[ClientTab]?.id
-    val job = async { block() }
+    // 计时不占用脚本的线程：脚本线程全部被占满时仍能按时取消
+    val job = async(ScriptEngineDispatcher) { block() }
     job.invokeOnCompletion { if (it is CancellationException) ctx.cancelled = true }
     try {
         val start = System.currentTimeMillis()

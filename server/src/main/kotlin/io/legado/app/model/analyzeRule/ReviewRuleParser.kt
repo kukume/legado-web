@@ -35,6 +35,8 @@ internal object ReviewRuleParser {
         val avatar: String?,
         val name: String?,
         val replyToName: String?,
+        /** 回复的是哪条评论（同一主评论下的 id） */
+        val replyToId: String?,
         val badges: List<String>,
         val content: String?,
         val imageUrl: String?,
@@ -269,6 +271,7 @@ internal object ReviewRuleParser {
             avatar = avatar,
             name = name,
             replyToName = protocol?.replyToName,
+            replyToId = if (isReply) protocol?.replyToId else null,
             badges = badges,
             content = content,
             imageUrl = protocol?.imageUrl,
@@ -317,6 +320,7 @@ internal object ReviewRuleParser {
     internal data class ContentProtocol(
         val text: String?,
         val replyToName: String?,
+        val replyToId: String?,
         val imageUrl: String?,
         val audioUrl: String?,
         /** 语音秒数（本程序扩展的字段 audioDuration） */
@@ -332,12 +336,13 @@ internal object ReviewRuleParser {
         val content = GSON.fromJsonObject<Map<String, Any?>>(value).getOrNull() ?: return null
         val text = content.stringValue("text")
         val replyToName = content.stringValue("replyToName")
+        val replyToId = content.stringValue("replyToId")
         val image = content.stringValue("img")
         val audio = content.stringValue("audio")
         val time = content.stringValue("time")
         val likeCount = parseInt(content["likeCount"])
         val replyCount = parseInt(content["replyCount"])
-        if (text == null && replyToName == null && image == null && audio == null && time == null &&
+        if (text == null && replyToName == null && replyToId == null && image == null && audio == null && time == null &&
             likeCount == null && replyCount == null
         ) {
             return null
@@ -345,6 +350,7 @@ internal object ReviewRuleParser {
         return ContentProtocol(
             text = text,
             replyToName = replyToName,
+            replyToId = replyToId,
             imageUrl = image?.let { NetworkUtils.getAbsoluteURL(baseUrl, it) },
             audioUrl = audio?.let { NetworkUtils.getAbsoluteURL(baseUrl, it) },
             audioDuration = audio?.let { parseSeconds(content["audioDuration"]) },

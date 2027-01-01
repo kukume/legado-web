@@ -232,6 +232,7 @@ fun Application.module() {
                 is ForbiddenException -> HttpStatusCode.Forbidden to cause.message
                 is NotFoundException -> HttpStatusCode.NotFound to cause.message
                 is BadRequestException -> HttpStatusCode.BadRequest to cause.message
+                is io.legado.web.auth.ConflictException -> HttpStatusCode.Conflict to cause.message
                 is TooManyRequestsException -> HttpStatusCode.TooManyRequests to cause.message
                 is KtorBadRequest -> HttpStatusCode.BadRequest to (cause.cause?.message ?: cause.message)
                 is JsonSyntaxException -> HttpStatusCode.BadRequest to "JSON 格式错误"

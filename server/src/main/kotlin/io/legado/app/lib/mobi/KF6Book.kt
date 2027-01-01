@@ -89,6 +89,8 @@ class KF6Book(
         var position = 0
         while (true) {
             if (!matcher.find()) {
+                // 已读到末尾：正文以分页标记结尾时再读会得到 0 个字符，重复扫描同一段
+                if (droppedOffset + buffer.limit() == available) break
                 buffer.position(position)
                 if (buffer.limit() == buffer.capacity()) {
                     if (position > 0) {
@@ -120,7 +122,8 @@ class KF6Book(
                 sections.add(section)
             }
         }
-        if (nextStart > 0) {
+        // 没有分页标记的书整本是一节
+        if (nextStart < available) {
             val last = sections.lastOrNull()
             val index = sections.size
             val start = nextStart

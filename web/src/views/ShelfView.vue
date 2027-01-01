@@ -508,7 +508,7 @@ const icon = (c: any) => () => h(NIcon, null, { default: () => h(c) })
       <div v-if="viewMode === 'grid'" ref="gridEl" class="grid">
         <div v-for="b in shown" :key="b.id" class="grid-item" :class="{ selected: selected.has(b.id) }" @click="onBookClick(b)">
           <span v-if="selecting" class="check-mark"><n-icon :component="CheckmarkCircle" /></span>
-          <n-badge :value="b.lastCheckCount || unread(b)" :max="999" :show="unread(b) > 0" :type="b.lastCheckCount ? 'error' : 'info'">
+          <n-badge :value="b.lastCheckCount || unread(b)" :max="999" :dot="!unread(b)" :show="unread(b) > 0 || (b.lastCheckCount > 0 && b.durChapterIndex > 0)" :type="b.lastCheckCount ? 'error' : 'info'">
             <book-cover :url="b.customCoverUrl || b.coverUrl" :name="b.name" :author="b.author" :origin="b.origin" />
           </n-badge>
           <div class="grid-title ellipsis-2">{{ b.name }}</div>

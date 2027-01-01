@@ -169,7 +169,7 @@ const cssVars = computed(() => ({
 
 const { contentCache, fetchContent, prefetch, reset: resetContent } = useChapterContent(bookId, chapters)
 
-const { loadReviewSummary, reviewCount, fmtReview, reviewTarget, reviewOpen, openReview } = useReaderReviews({
+const { loadReviewSummary, resetReviews, reviewCount, fmtReview, reviewTarget, reviewOpen, openReview } = useReaderReviews({
   book,
   bookId,
   // 段评数字会改变排版，分页模式需要重新计算页数
@@ -194,7 +194,7 @@ async function loadSegment(index: number, refresh = false): Promise<Segment> {
     const c = await fetchContent(index, refresh)
     // 正文实际上是视频地址（聚合书源的短剧等）：改用短剧播放页（服务器已把这本书标记为视频）
     if (c.video) switchToVideo(index)
-    const paras = parseContent(c.content)
+    const paras = parseContent(c.content, !!book.value?.isLocal)
     if (isPdf.value) {
       const pages = paras.flatMap((p) => (p.type === 'img' ? [pdfPageOf(p.img.display)] : [])).filter((n): n is number => n !== null)
       await primePages(bookId.value, pages)
@@ -1245,6 +1245,7 @@ async function autoChangeSource() {
 function onChanged(nb: Book) {
   book.value = nb
   resetContent()
+  resetReviews()
   shelfApi.chapters(nb.id).then(async (c) => {
     chapters.value = c
     // 换源后先清掉旧的离线正文，再加载章节

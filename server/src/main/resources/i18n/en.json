@@ -178,6 +178,8 @@
   "管理员未开放用户添加书源": "The admin hasn't allowed users to add book sources",
   "JS 书源解析失败: {0}": "Couldn't parse the JS book source: {0}",
   "书源地址不能为空": "Book source URL can't be empty",
+  "已有相同地址的书源「{0}」": "Book source “{0}” already uses this address",
+  "请求头里有多个不同的 proxy": "The request headers contain several different proxy values",
   "书源名称不能为空": "Book source name can't be empty",
   "只能修改自己的书源": "You can only edit your own book sources",
   "只能删除自己的书源": "You can only delete your own book sources",

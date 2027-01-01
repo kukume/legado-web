@@ -55,9 +55,18 @@ suspend fun OkHttpClient.newCallStrResponse(
     retry: Int = 0,
     builder: Request.Builder.() -> Unit
 ): StrResponse {
-    return newCallResponse(retry, builder).let {
+    return newCallResponse(retry, builder).decompressForText().let {
         StrResponse(it, it.body.text())
     }
+}
+
+/** 书源自己设置了 Accept-Encoding 时不会自动解压；按文本读取的完整响应在这里解压 */
+internal fun Response.decompressForText(): Response {
+    if (request.header("Accept-Encoding") == null || headers("Content-Encoding").size != 1 ||
+        request.method == "HEAD" || request.header("Range") != null ||
+        code == 206 || header("Content-Range") != null
+    ) return this
+    return decompressResponse(this)
 }
 
 suspend fun Call.await(): Response = suspendCancellableCoroutine { block ->

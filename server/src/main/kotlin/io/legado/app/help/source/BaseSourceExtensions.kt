@@ -21,14 +21,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
-fun BaseSource.getShareScope(coroutineContext: CoroutineContext? = null): ScriptBindings? {
-    return SharedJsScope.getScope(jsLib, coroutineContext)
+fun BaseSource.getShareScope(
+    coroutineContext: CoroutineContext? = null,
+    state: SharedGlobalStateHandle? = getSharedGlobalStateKey(),
+): ScriptBindings? {
+    return SharedJsScope.getScope(jsLib, coroutineContext, state ?: return null)
 }
 
+/** 当前用户在这个书源上的共享状态，没有 jsLib 时为 null */
 fun BaseSource.getSharedGlobalStateKey(): SharedGlobalStateHandle? {
     val library = jsLib?.takeIf { it.isNotBlank() } ?: return null
-    val key = "${MD5Utils.md5Encode(library)}:${javaClass.name}:${MD5Utils.md5Encode(getKey())}"
-    return ScriptBindings.getSharedGlobalStateHandle(key)
+    val key = "${SharedJsScope.stateKeyPrefix(library)}${javaClass.name}:${MD5Utils.md5Encode(getKey())}"
+    return ScriptBindings.getSharedGlobalStateHandle(key) { SharedJsScope.libraryFiles(library) }
 }
 
 fun BaseSource.clearSharedGlobalState() {

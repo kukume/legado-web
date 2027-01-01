@@ -17,18 +17,33 @@ export function useReaderReviews(opts: {
   const summaries = reactive(new Map<number, ReviewSummary>())
   const loading = new Set<number>()
 
+  /** 换源后加一：旧书源的数量不再使用，正在请求的结果也丢弃 */
+  let generation = 0
+
+  /** 换源后清空：章节和段落都变了，数量和评论标识不能沿用 */
+  function resetReviews() {
+    generation++
+    summaries.clear()
+    loading.clear()
+    reviewOpen.value = false
+  }
+
   function loadReviewSummary(index: number) {
     if (!opts.book.value?.hasReview || !offline.online || summaries.has(index) || loading.has(index)) return
+    const gen = generation
     loading.add(index)
     reviewApi
       .summary(opts.bookId.value, index)
       .then((r) => {
+        if (gen !== generation) return
         summaries.set(index, r)
         if (summaries.size > 30) summaries.delete(summaries.keys().next().value!)
         opts.onLoaded(index)
       })
       .catch(() => {})
-      .finally(() => loading.delete(index))
+      .finally(() => {
+        if (gen === generation) loading.delete(index)
+      })
   }
 
   /** 第 index 章第 pn 段的评论数（pn 为 -1 时在标题旁，-2 时在章末，-3 时属于作家说） */
@@ -62,5 +77,5 @@ export function useReaderReviews(opts: {
     reviewOpen.value = true
   }
 
-  return { loadReviewSummary, reviewCount, fmtReview, reviewTarget, reviewOpen, openReview }
+  return { loadReviewSummary, resetReviews, reviewCount, fmtReview, reviewTarget, reviewOpen, openReview }
 }

@@ -29,8 +29,9 @@ export function splitSentences(text: string, max = 160): string[] {
   if (!t) return []
   if (t.length <= max) return [t]
   const out: string[] = []
-  // 句末标点（含后面的引号、括号）处断开
-  const parts = t.match(/[^。！？!?；;…]+[。！？!?；;…]*[”’"'）)」』】]*/g) || [t]
+  // 句末标点（含后面的引号、括号）处断开；英文句号后面是空格时才算句末（小数、网址里的不算）。
+  // 每个字都保留在某一句里，从选中处开始朗读时按字数定位
+  const parts = t.match(/(?:[^。！？!?；;….]|\.(?!["'”’)]*(?:\s|$)))+(?:[。！？!?；;…]+|\.)?["'”’）)」』】]*\s*|[。！？!?；;….]+["'”’）)」』】]*\s*/g) || [t]
   let buf = ''
   for (const p of parts) {
     if ((buf + p).length > max && buf) {
@@ -38,8 +39,8 @@ export function splitSentences(text: string, max = 160): string[] {
       buf = ''
     }
     if (p.length > max) {
-      // 单句过长：按逗号或固定长度再切
-      const sub = p.match(new RegExp(`.{1,${max}}(?:[，,、：:]|$)|.{1,${max}}`, 'g')) || [p]
+      // 单句过长：依次按逗号、空格（不切断英文单词）、固定长度再切
+      const sub = p.match(new RegExp(`.{1,${max}}(?:[，,、：:]\\s?|$)|.{1,${max}}\\s|.{1,${max}}`, 'gu')) || [p]
       for (const s of sub) {
         if ((buf + s).length > max && buf) {
           out.push(buf)
@@ -52,7 +53,12 @@ export function splitSentences(text: string, max = 160): string[] {
     }
   }
   if (buf.trim()) out.push(buf)
-  return out.map((s) => s.trim()).filter((s) => /[\p{L}\p{N}]/u.test(s))
+  return out.filter((s) => /[\p{L}\p{N}]/u.test(s))
+}
+
+/** 交给语音引擎的文字：表格的单元格分隔符换成停顿 */
+export function speechText(text: string): string {
+  return text.replace(/^[│┃]|[│┃]$/g, '').replace(/[│┃]/g, '，').trim()
 }
 
 // ---------------- 浏览器语音 ----------------

@@ -1,5 +1,6 @@
 package io.legado.web
 
+import io.legado.app.utils.HtmlFormatter
 import io.legado.web.local.EpubParser
 import io.legado.web.local.LocalBookException
 import io.legado.web.local.TxtParser
@@ -106,6 +107,47 @@ class LocalBookParserTest {
             assertNull(e.image("../../etc/passwd"))
             assertNull(e.image("META-INF/container.xml"))
         }
+    }
+
+    /** 只有一章的 EPUB，正文在 OEBPS/text/c.xhtml */
+    private fun singleChapter(html: String, css: String = "") = epub(
+        mapOf(
+            "META-INF/container.xml" to container.toByteArray(),
+            "OEBPS/content.opf" to """<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest>
+                <item id="c" href="text/c.xhtml" media-type="application/xhtml+xml"/>
+                <item id="i" href="images/bg.png" media-type="image/png"/>
+                </manifest><spine><itemref idref="c"/></spine></package>""".toByteArray(),
+            "OEBPS/text/c.xhtml" to html.toByteArray(),
+            "OEBPS/css/s.css" to css.toByteArray(),
+            "OEBPS/images/bg.png" to png,
+        )
+    )
+
+    private fun lines(file: File) = EpubParser(file).use { e ->
+        HtmlFormatter.formatKeepImg(e.chapterHtml(e.chapters(), 0) { "/img?p=$it" }).lines().map { it.trim('　', ' ') }.filter { it.isNotEmpty() }
+    }
+
+    @Test
+    fun epubTables() {
+        val table = "<table><tr><th>姓名</th><th>年龄</th></tr><tr><td>张三</td><td>20</td></tr><tr><td colspan=\"2\">合计</td></tr></table>"
+        assertEquals(listOf("前", "┃姓名┃年龄┃", "│张三│20│", "│合计│", "后"), lines(singleChapter("<html><body><p>前</p>$table<p>后</p></body></html>")))
+        // 嵌套、排版用的表格和有图片的表格按普通段落处理，文字不丢失
+        val layout = lines(singleChapter("<html><body><table role=\"presentation\"><tr><td>甲</td><td>乙</td></tr></table><table><tr><td>外$table</td><td>丙</td></tr></table></body></html>"))
+        assertTrue(layout.none { '│' in it || '┃' in it }, layout.toString())
+        listOf("甲", "乙", "外", "张三", "丙").forEach { word -> assertTrue(layout.any { word in it }, "$word: $layout") }
+    }
+
+    @Test
+    fun epubBackgroundImage() {
+        val link = "<link rel=\"stylesheet\" href=\"../css/s.css\"/>"
+        val img = listOf("<img src=\"/img?p=OEBPS/images/bg.png\">")
+        val css = "/* .cover { background: url(x.png) } */ p { margin: 0 } .cover { color: red; background-image: url('../images/bg.png'); }"
+        assertEquals(img, lines(singleChapter("<html><head>$link</head><body class=\"a cover\"><div> </div></body></html>", css)))
+        assertEquals(img, lines(singleChapter("<html><head><style>body{background:#fff url(../images/bg.png) no-repeat}</style></head><body></body></html>")))
+        // 有文字时背景只是装饰；类名不匹配、图片不在书里时不显示
+        assertEquals(listOf("文字"), lines(singleChapter("<html><head>$link</head><body class=\"cover\"><p>文字</p></body></html>", css)))
+        assertEquals(emptyList(), lines(singleChapter("<html><head>$link</head><body class=\"b\"></body></html>", css)))
+        assertEquals(emptyList(), lines(singleChapter("<html><head>$link</head><body class=\"cover\"></body></html>", ".cover{background:url(../../../x.png)}")))
     }
 
     @Test

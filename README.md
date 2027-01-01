@@ -4,7 +4,7 @@
 
 - **后端**：Kotlin + Ktor 3 + Exposed 1.x，数据库支持 **SQLite / PostgreSQL**
 - **前端**：Vue 3 + Vite + TypeScript + Pinia + Naive UI
-- **书源引擎**：移植自 LegadoTeam/legado（引擎同步到`330e606c`），兼容阅读 3.0 书源 JSON 与纯 JS 书源
+- **书源引擎**：移植自 LegadoTeam/legado（引擎同步到`362f96cb`），兼容阅读 3.0 书源 JSON 与纯 JS 书源
 - **本地书籍**：上传 EPUB、TXT、MOBI、AZW3、AZW、UMD、PDF
 - **规则**：替换规则、字典规则、TXT 目录规则
 - **AI 章节梗概、前情提要**：可选，接入 OpenAI 兼容接口

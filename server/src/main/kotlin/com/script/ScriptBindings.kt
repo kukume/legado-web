@@ -5,11 +5,24 @@ import org.mozilla.javascript.Context
 import org.mozilla.javascript.NativeObject
 import org.mozilla.javascript.Scriptable
 import org.mozilla.javascript.ScriptableObject
+import java.lang.ref.SoftReference
 
+/**
+ * 一个用户的一个书源的共享状态：jsLib 运行后的作用域（对象、闭包）和规则之间共享的 globalThis。
+ * 清除后（刷新 jsLib、内存不足时回收）重新创建，仍在执行的规则继续使用旧的
+ */
 class SharedGlobalStateHandle internal constructor(
     internal val key: String,
-    internal val generation: Long,
-)
+    /** jsLib 引用的远程文件，刷新时据此清除引用同一文件的其他书源 */
+    internal val libraryFiles: Set<String>,
+) {
+    internal var global: Scriptable? = null
+    private var library: ScriptBindings? = null
+
+    fun getOrCreateLibrary(create: () -> ScriptBindings): ScriptBindings = synchronized(this) {
+        library ?: create().also { library = it }
+    }
+}
 
 /**
  * 脚本求值作用域：作用域对象本身就是这次求值的全局对象（Rhino 1.8 没有独立的 globalThis），
@@ -67,8 +80,11 @@ class ScriptBindings : NativeObject() {
     companion object {
 
         private val sharedGlobalLock = Any()
-        private val sharedGlobals = HashMap<String, SharedGlobalObject>()
-        private val sharedGlobalGenerations = HashMap<String, Long>()
+
+        /** 每个来源一份完整的运行环境，内存不足时可以回收；最近使用的保持强引用 */
+        private val sharedStates = HashMap<String, SoftReference<SharedGlobalStateHandle>>()
+        private val recentStates = LinkedHashSet<SharedGlobalStateHandle>()
+        private const val RECENT_STATES = 32
 
         private val root: ScriptableObject by lazy {
             RhinoScriptEngine.initialize()
@@ -80,21 +96,41 @@ class ScriptBindings : NativeObject() {
             }
         }
 
-        fun getSharedGlobalStateHandle(key: String): SharedGlobalStateHandle {
+        fun getSharedGlobalStateHandle(
+            key: String,
+            libraryFiles: () -> Set<String> = { emptySet() },
+        ): SharedGlobalStateHandle {
+            synchronized(sharedGlobalLock) { cachedState(key)?.let { return it } }
+            val files = libraryFiles()
             return synchronized(sharedGlobalLock) {
-                SharedGlobalStateHandle(
-                    key,
-                    sharedGlobalGenerations.getOrPut(key) { 0L },
-                )
+                cachedState(key) ?: SharedGlobalStateHandle(key, files).also {
+                    sharedStates.values.removeIf { ref -> ref.get() == null }
+                    sharedStates[key] = SoftReference(it)
+                    remember(it)
+                }
             }
         }
 
-        fun removeSharedGlobalStates(keyPrefix: String) {
-            invalidateSharedGlobals { it.startsWith(keyPrefix) }
+        private fun cachedState(key: String): SharedGlobalStateHandle? =
+            sharedStates[key]?.get()?.also(::remember)
+
+        private fun remember(state: SharedGlobalStateHandle) {
+            recentStates.remove(state)
+            recentStates.add(state)
+            if (recentStates.size > RECENT_STATES) recentStates.remove(recentStates.first())
+        }
+
+        fun removeSharedGlobalStates(matches: (key: String, libraryFiles: Set<String>) -> Boolean) {
+            synchronized(sharedGlobalLock) {
+                sharedStates.values.removeIf { ref ->
+                    val state = ref.get() ?: return@removeIf true
+                    matches(state.key, state.libraryFiles).also { if (it) recentStates.remove(state) }
+                }
+            }
         }
 
         fun removeSharedGlobalState(handle: SharedGlobalStateHandle) {
-            invalidateSharedGlobals { it == handle.key }
+            removeSharedGlobalStates { key, _ -> key == handle.key }
         }
 
         fun removeSharedGlobalStatesBySource(
@@ -102,38 +138,18 @@ class ScriptBindings : NativeObject() {
             sourceHash: String,
         ) {
             val keySuffix = ":$sourceClassName:$sourceHash"
-            invalidateSharedGlobals { it.endsWith(keySuffix) }
+            removeSharedGlobalStates { key, _ -> key.endsWith(keySuffix) }
         }
 
         fun clearSharedGlobalStates() {
-            invalidateSharedGlobals { true }
+            removeSharedGlobalStates { _, _ -> true }
         }
 
         private fun getSharedGlobal(
             handle: SharedGlobalStateHandle,
             parent: Scriptable,
-        ): SharedGlobalObject {
-            return synchronized(sharedGlobalLock) {
-                val generation = sharedGlobalGenerations.getOrPut(handle.key) { 0L }
-                if (generation != handle.generation) {
-                    newSharedGlobal(parent)
-                } else {
-                    sharedGlobals.getOrPut(handle.key) { newSharedGlobal(parent) }
-                }
-            }
-        }
-
-        private inline fun invalidateSharedGlobals(matches: (String) -> Boolean) {
-            synchronized(sharedGlobalLock) {
-                (sharedGlobalGenerations.keys + sharedGlobals.keys)
-                    .filter(matches)
-                    .toSet()
-                    .forEach { key ->
-                        sharedGlobalGenerations[key] =
-                            (sharedGlobalGenerations[key] ?: 0L) + 1L
-                        sharedGlobals.remove(key)
-                    }
-            }
+        ): Scriptable = synchronized(sharedGlobalLock) {
+            handle.global ?: newSharedGlobal(parent, handle).also { handle.global = it }
         }
 
         private fun defineGlobalAliases(target: ScriptableObject, value: Scriptable) {
@@ -144,11 +160,15 @@ class ScriptBindings : NativeObject() {
         }
 
         /** 共享全局对象会被多个线程同时读写，用官方 Rhino 的线程安全属性表创建 */
-        private fun newSharedGlobal(parent: Scriptable): SharedGlobalObject {
-            return RhinoScriptEngine.withThreadSafeObjects { SharedGlobalObject(parent) }
+        private fun newSharedGlobal(parent: Scriptable, handle: SharedGlobalStateHandle): SharedGlobalObject {
+            return RhinoScriptEngine.withThreadSafeObjects { SharedGlobalObject(parent, handle) }
         }
 
-        private class SharedGlobalObject(parent: Scriptable) : NativeObject() {
+        private class SharedGlobalObject(
+            parent: Scriptable,
+            /** 规则执行期间保留状态，避免被回收后同一来源出现两份 */
+            @Suppress("unused") private val handle: SharedGlobalStateHandle,
+        ) : NativeObject() {
 
             init {
                 prototype = parent

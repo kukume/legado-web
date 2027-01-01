@@ -127,6 +127,7 @@ object MobiParser {
             it.clearAttributes()
             it.attr("src", "recindex:$recindex")
         }
+        LocalBookTable.preserve(soup)
         return soup.outerHtml()
     }
 
@@ -155,6 +156,7 @@ object MobiParser {
                 img.remove()
             }
         }
+        LocalBookTable.preserve(soup)
         return soup.outerHtml()
     }
 

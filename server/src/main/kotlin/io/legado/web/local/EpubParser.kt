@@ -60,6 +60,11 @@ class EpubParser(file: File) : Closeable {
             "webp" to "image/webp", "bmp" to "image/bmp", "svg" to "image/svg+xml",
         )
 
+        private val cssCommentRegex = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)
+        private val cssRuleRegex = Regex("""([^{}]+)\{([^{}]*)\}""")
+        private val bgImageRegex = Regex("""background(?:-image)?\s*:[^;]*?url\(\s*['"]?([^'")]+)['"]?\s*\)""", RegexOption.IGNORE_CASE)
+        private val bodySelectorRegex = Regex("""(?:body(?:\.([\w-]+))?|\.([\w-]+))""", RegexOption.IGNORE_CASE)
+
         /** zip 文件头（PK） */
         fun isZip(file: File): Boolean {
             val head = ByteArray(4)
@@ -379,8 +384,38 @@ class EpubParser(file: File) : Closeable {
             // 同一文件中的多章：只取本章锚点到下一章锚点之间的部分
             if (i == 0 && (c.anchor != null || c.endAnchor != null)) sliceByAnchors(body, c.anchor, c.endAnchor)
             clean(body, path, imageUrl)
+            // 整页插图写在 body 的 CSS 背景里的扉页：没有文字和图片时显示背景图，否则是空白章节
+            if (body.selectFirst("img") == null && body.text().isBlank()) {
+                backgroundImage(doc, path)?.let { body.appendElement("img").attr("src", imageUrl(it)) }
+            }
+            LocalBookTable.preserve(body)
             body.html()
         }.joinToString("\n")
+    }
+
+    /** body 的背景图（行内样式、<style>、关联的样式表，后面的优先级低），只取书内的图片 */
+    private fun backgroundImage(doc: Document, docPath: String): String? {
+        val body = doc.body()
+        fun resolve(base: String, css: String) = bgImageRegex.find(cssCommentRegex.replace(css, ""))
+            ?.groupValues?.get(1)?.trim()?.let { key(normalize(base, it)) }?.takeIf(::isImage)
+
+        fun fromSheet(base: String, css: String): String? = cssRuleRegex.findAll(cssCommentRegex.replace(css, ""))
+            .filter { rule -> rule.groupValues[1].split(',').any { matchesBody(it.trim(), body) } }
+            .firstNotNullOfOrNull { resolve(base, it.groupValues[2]) }
+
+        resolve(docPath, body.attr("style"))?.let { return it }
+        doc.select("style").firstNotNullOfOrNull { fromSheet(docPath, it.data()) }?.let { return it }
+        return doc.select("link[href]").filter { it.attr("rel").contains("stylesheet", ignoreCase = true) }.firstNotNullOfOrNull { link ->
+            val css = key(normalize(docPath, link.attr("href"))) ?: return@firstNotNullOfOrNull null
+            fromSheet(css, readText(entries.getValue(css), 2L * 1024 * 1024))
+        }
+    }
+
+    /** 选择器是否就是 body 本身：body、.类名、body.类名（不处理组合、伪类等） */
+    private fun matchesBody(selector: String, body: Element): Boolean {
+        val m = bodySelectorRegex.matchEntire(selector) ?: return false
+        val cls = m.groupValues[1].ifEmpty { m.groupValues[2] }
+        return cls.isEmpty() || body.hasClass(cls)
     }
 
     /** 保留 [from] 锚点（含）到 [to] 锚点（不含）之间的内容 */

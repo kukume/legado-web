@@ -6,7 +6,7 @@ import type { Chapter, TtsEngine } from '@/api/types'
 import type { ReaderConfig } from '@/stores/reader'
 import type { Paragraph } from '@/utils/content'
 import {
-  BrowserSpeaker, CancelError, HttpSpeaker, browserTtsSupported, loadVoices, pickVoice, splitSentences, type Speaker,
+  BrowserSpeaker, CancelError, HttpSpeaker, browserTtsSupported, loadVoices, pickVoice, speechText, splitSentences, type Speaker,
 } from '@/utils/readAloud'
 import type { Segment } from '@/components/reader/types'
 import { t } from '@/i18n'
@@ -83,10 +83,16 @@ export function useReaderTts(d: ReaderTtsDeps) {
     return e.startsWith("http:") ? ttsEngines.value.find((x) => `http:${x.id}` === e)?.name ?? t('浏览器语音') : t('浏览器语音')
   })
 
+  function ttsSeg(index: number): Segment | undefined {
+    if (d.isPaged.value) return d.pageSeg.value?.index === index ? d.pageSeg.value : undefined
+    return d.segments.value.find((s) => s.index === index)
+  }
+
+  /** 第 index 章的段落；还没加载、加载失败时为 null */
   function ttsParas(index: number): Paragraph[] | null {
-    if (d.isPaged.value) return d.pageSeg.value?.index === index && !d.pageSeg.value.loading ? d.pageSeg.value.paras : null
-    const seg = d.segments.value.find((s) => s.index === index)
-    return seg && !seg.loading ? seg.paras : null
+    const seg = ttsSeg(index)
+    // 加载失败的章节不能当成空白章节，否则会一章章跳过去
+    return seg && !seg.loading && !seg.error ? seg.paras : null
   }
 
   const contentRoot = () => (d.isPaged.value ? d.pageClip.value : d.scroller.value)
@@ -202,9 +208,9 @@ export function useReaderTts(d: ReaderTtsDeps) {
       if (d.isPaged.value) {
         await d.openPage(index, 0)
       } else {
-        const has = () => d.segments.value.some((s) => s.index === index && !s.loading)
+        const has = () => !!ttsParas(index)
         if (!has() && d.segments.value[d.segments.value.length - 1]?.index === index - 1) {
-          for (let k = 0; k < 100 && !has(); k++) {
+          for (let k = 0; k < 100 && !has() && !ttsSeg(index)?.error; k++) {
             await d.appendNext()
             if (!has()) await sleepMs(100)
           }
@@ -236,7 +242,9 @@ export function useReaderTts(d: ReaderTtsDeps) {
         if (run !== ttsRun) return
         paras = ttsParas(index)
         if (!paras) {
-          tts.error = t('章节加载失败')
+          // 停在这一章，点继续时重新加载
+          const reason = ttsSeg(index)?.error
+          tts.error = reason ? t('加载失败：{0}', [reason]) : t('章节加载失败')
           tts.state = "paused"
           return
         }
@@ -277,9 +285,9 @@ export function useReaderTts(d: ReaderTtsDeps) {
         trimNext = 0
       }
       tts.text = text
-      speaker.prefetch(tts.para >= 0 ? upcoming(paras, tts.para, tts.chunk, chunks) : [])
+      speaker.prefetch(tts.para >= 0 ? upcoming(paras, tts.para, tts.chunk, chunks).map(speechText) : [])
       try {
-        await speaker.speak(text)
+        await speaker.speak(speechText(text))
       } catch (e: any) {
         if (run !== ttsRun) return
         // 不是自己停止的（例如其他页面或应用占用了语音）：暂停，点击继续可以接着读

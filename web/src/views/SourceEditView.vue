@@ -6,7 +6,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NCheckbox, NIcon, NInput, NInputNumber, NRadioButton, NRadioGroup, NSelect, NSpace, NSwitch, NTabs, NTabPane, NTag,
-  useMessage,
+  useDialog, useMessage,
 } from 'naive-ui'
 import { ArrowBackOutline, PlayOutline, StopOutline, SaveOutline, CopyOutline } from '@vicons/ionicons5'
 import { sourceApi } from '@/api'
@@ -17,6 +17,7 @@ import { t } from '@/i18n'
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
+const dialog = useDialog()
 const auth = useAuthStore()
 
 const id = computed(() => (route.params.id ? Number(route.params.id) : null))
@@ -235,14 +236,14 @@ onMounted(async () => {
   }
 })
 
-async function save() {
+async function save(overwrite = false) {
   if (tab.value === 'json' && !applyJson()) return message.error(t('JSON 格式错误'))
   if (!src.value.mainJs && (!src.value.bookSourceUrl || !src.value.bookSourceName)) return message.warning(t('源地址和源名称不能为空'))
   saving.value = true
   try {
     const body = sourceJson()
     if (id.value) {
-      await sourceApi.save(id.value, body, auth.isAdmin ? isPublic.value : undefined)
+      await sourceApi.save(id.value, body, auth.isAdmin ? isPublic.value : undefined, overwrite)
       message.success(t('已保存'))
       // JS 书源的字段由服务端从脚本重新解析，保存后刷新
       if (src.value.mainJs) {
@@ -250,11 +251,22 @@ async function save() {
         src.value = { ...emptySource(), ...d.source }
       }
     } else {
-      const r = await sourceApi.create(body, auth.isAdmin ? isPublic.value : undefined)
+      const r = await sourceApi.create(body, auth.isAdmin ? isPublic.value : undefined, overwrite)
       message.success(t('已创建'))
       router.replace({ name: 'source-edit', params: { id: r.id } })
     }
   } catch (e: any) {
+    // 已有相同地址的书源：说明会覆盖哪一个，确认后再保存
+    if (e.status === 409 && !overwrite) {
+      dialog.warning({
+        title: t('覆盖已有书源'),
+        content: t('{0}。继续保存会用正在编辑的书源覆盖它，原来的内容无法恢复。', [e.message]),
+        positiveText: t('覆盖保存'),
+        negativeText: t('取消'),
+        onPositiveClick: () => void save(true),
+      })
+      return
+    }
     message.error(e.message)
   } finally {
     saving.value = false
@@ -334,7 +346,7 @@ const typeOptions = [
       <n-button size="small" @click="copyJson">
         <template #icon><n-icon :component="CopyOutline" /></template>{{ t('复制 JSON') }}
       </n-button>
-      <n-button v-if="canEdit" type="primary" size="small" :loading="saving" @click="save">
+      <n-button v-if="canEdit" type="primary" size="small" :loading="saving" @click="save()">
         <template #icon><n-icon :component="SaveOutline" /></template>{{ t('保存') }}
       </n-button>
     </div>
