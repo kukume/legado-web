@@ -1277,5 +1277,6 @@
   "简体转繁体": "Simplified → Traditional",
   "访问验证已过期": "Access sign-in expired",
   "需要重新登录访问验证才能连接服务器。登录会重新加载页面，请先保存未保存的内容。": "Sign in to the access check again to reach the server. This reloads the page, so save any unsaved changes first.",
-  "去登录": "Sign in"
+  "去登录": "Sign in",
+  "朗读正文时使用的在线语音，所有书籍共用": "Online voices for reading books aloud, shared by all your books"
 }

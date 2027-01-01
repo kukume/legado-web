@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NCard, NCheckbox, NDescriptions, NDescriptionsItem, NIcon, NInput, NRadioButton, NRadioGroup, NSpace, NSwitch, useMessage } from 'naive-ui'
+import { NButton, NCard, NCheckbox, NDescriptions, NDescriptionsItem, NIcon, NInput, NModal, NRadioButton, NRadioGroup, NSpace, NSwitch, useMessage } from 'naive-ui'
 import type { NavLayout } from '@/utils/nav'
 import { ChevronForward, LogoGithub } from '@vicons/ionicons5'
 import { useUpdateStore } from '@/stores/update'
@@ -12,6 +12,7 @@ import HelpTip from '@/components/HelpTip.vue'
 import OfflineManager from '@/components/OfflineManager.vue'
 import BackupManager from '@/components/BackupManager.vue'
 import ReadingStatsCard from '@/components/ReadingStatsCard.vue'
+import TtsEngineManager from '@/components/TtsEngineManager.vue'
 import { authApi, prefsApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -26,6 +27,7 @@ const message = useMessage()
 
 const pwd = ref({ old: '', new1: '', new2: '' })
 const apiKeys = ref<InstanceType<typeof ApiKeyManager> | null>(null)
+const showTtsEngines = ref(false)
 
 // 多端阅读同步：每个用户自己的设置，默认关闭（服务器只为开启的用户推送进度）
 const progressSync = ref(false)
@@ -166,6 +168,22 @@ function logout() {
         <n-switch :value="progressSync" :loading="progressSyncSaving" @update:value="setProgressSync" />
       </template>
     </n-card>
+
+    <n-card size="small" class="block">
+      <template #header>{{ t('朗读引擎') }}<help-tip>{{ t('朗读正文时使用的在线语音，所有书籍共用') }}</help-tip></template>
+      <template #header-extra>
+        <n-button size="small" @click="showTtsEngines = true">{{ t('管理引擎') }}</n-button>
+      </template>
+    </n-card>
+    <n-modal
+      v-model:show="showTtsEngines"
+      preset="card"
+      :title="t('朗读引擎')"
+      style="width: 640px; max-width: 94vw"
+      :auto-focus="false"
+    >
+      <tts-engine-manager />
+    </n-modal>
 
     <n-card size="small" class="block">
       <template #header>{{ t('离线阅读') }}<help-tip>{{ t('在书籍详情页点“离线下载”，没有网络也能阅读，进度联网后自动同步') }}</help-tip></template>
