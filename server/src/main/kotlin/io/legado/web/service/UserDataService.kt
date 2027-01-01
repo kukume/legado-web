@@ -16,6 +16,7 @@ import io.legado.web.db.DictRules
 import io.legado.web.db.EngineCaches
 import io.legado.web.db.ReadingStats
 import io.legado.web.db.ReplaceRules
+import io.legado.web.db.SourceContents
 import io.legado.web.db.SourceSubscriptions
 import io.legado.web.db.TtsEngines
 import io.legado.web.db.TxtTocRules
@@ -76,6 +77,7 @@ class UserDataService(
             books.chunked(500).forEach { ids ->
                 Chapters.deleteWhere { Chapters.bookId inList ids }
                 ChapterContents.deleteWhere { ChapterContents.bookId inList ids }
+                SourceContents.deleteWhere { SourceContents.bookId inList ids }
                 AiSummaries.deleteWhere { AiSummaries.bookId inList ids }
             }
             val sources = BookSources.select(BookSources.id).where { BookSources.ownerId eq userId }.map { it[BookSources.id].value }

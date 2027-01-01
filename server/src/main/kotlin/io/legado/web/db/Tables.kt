@@ -182,6 +182,20 @@ object ChapterContents : Table("chapter_contents") {
     override val primaryKey = PrimaryKey(bookId, index)
 }
 
+/** 换源前的各个书源的正文缓存：与 [ChapterContents] 相同，多了书籍地址。只在换源时读写（见 SourceContentCache） */
+object SourceContents : Table("source_contents") {
+    val bookId = long("book_id")
+    val bookUrl = varchar("book_url", 2048)
+    val index = integer("chapter_index")
+    val chapterUrl = text("chapter_url")
+    val content = text("content")
+    val authorSay = text("author_say").nullable()
+    val updatedAt = long("updated_at")
+    /** 是否由用户自己的书源写入，含义同 [Books.fromOwnSource] */
+    val fromOwnSource = bool("from_own_source")
+    override val primaryKey = PrimaryKey(bookId, bookUrl, index)
+}
+
 object ReplaceRules : LongIdTable("replace_rules") {
     val userId = long("user_id").index()
     val name = varchar("name", 255).default("")
@@ -217,7 +231,7 @@ object UserFonts : LongIdTable("user_fonts") {
 val allTables = arrayOf(
     Users, InviteCodes, InviteUsages, Settings, BookSources, UserSourcePrefs,
     SourceSubscriptions, EngineCaches, Cookies, BookGroups, Books, Chapters,
-    ChapterContents, ReplaceRules, UserPrefs, ApiKeys, TtsEngines, Bookmarks, ReadingStats,
+    ChapterContents, SourceContents, ReplaceRules, UserPrefs, ApiKeys, TtsEngines, Bookmarks, ReadingStats,
     DictRules, TxtTocRules, UserFonts, BookHighlights, AiSummaries, AiUsage,
 )
 
