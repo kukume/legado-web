@@ -191,6 +191,8 @@ object SourceContents : Table("source_contents") {
     val content = text("content")
     val authorSay = text("author_say").nullable()
     val updatedAt = long("updated_at")
+    /** 是否由用户自己的书源写入，含义同 [Books.fromOwnSource] */
+    val fromOwnSource = bool("from_own_source")
     override val primaryKey = PrimaryKey(bookId, bookUrl, index)
 }
 

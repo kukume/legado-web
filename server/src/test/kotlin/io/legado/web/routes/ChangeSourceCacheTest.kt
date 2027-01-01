@@ -74,10 +74,11 @@ class ChangeSourceCacheTest {
         function getContent(chapter, book) { return book.origin + ' ' + chapter.title + ' v$version'; }
     """.trimIndent()
 
-    private suspend fun putSource(owner: Long, origin: String, js: String) = dbQuery {
+    private suspend fun putSource(owner: Long, origin: String, js: String, public: Boolean = false) = dbQuery {
         BookSources.deleteWhere { BookSources.url eq origin }
         BookSources.insert {
             it[ownerId] = owner
+            it[isPublic] = public
             it[url] = origin
             it[name] = origin
             it[json] = GSON.toJson(BookSource(bookSourceName = origin, bookSourceUrl = origin, mainJs = js))
@@ -148,6 +149,42 @@ class ChangeSourceCacheTest {
         assertEquals("$A 一 v1", api.text(0))
         api.changeOk(A, "$A/other")
         assertEquals(listOf(1), api.cached())
+    }
+
+    /** 自己的书源写入的正文可能带脚本，不能交给别人的公共书源；公共书源写入的可以继续使用 */
+    @Test
+    fun ownTextIsNotReusedByPublicSources() = testOpenApi {
+        val owner = addOpenApiUser("reader")
+        val admin = addOpenApiUser("publisher")
+        putSource(owner, A, a)
+        putSource(admin, B, script(listOf("一", "二", "三"), 2), public = true)
+        putSource(admin, C, script(listOf("一", "二", "三"), 3), public = true)
+        val api = start(owner)
+        assertEquals("$A 一 v1", api.text(0))
+        api.changeOk(B, "$A/book")
+        assertEquals(emptyList(), api.cached())
+        assertEquals("$B 一 v2", api.text(0))
+        // 公共书源写入的正文，换到另一个公共书源、自己的书源都能用
+        api.changeOk(C, "$A/book")
+        assertEquals("$B 一 v2", api.text(0))
+        api.changeOk(A)
+        assertEquals("$B 一 v2", api.text(0))
+    }
+
+    /** 几章共用一个地址：分不清正文是哪一章的，重新获取 */
+    @Test
+    fun chaptersSharingAnAddressAreNotRestored() = testOpenApi {
+        val owner = addOpenApiUser("reader")
+        val shared = script(listOf("一", "二", "三"), 1).replace("'/' + n", "'/' + (n == '二' ? n : 'same')")
+        putSource(owner, A, shared)
+        putSource(owner, B, b)
+        val api = start(owner)
+        for (i in 0..1) api.text(i)
+        api.changeOk(B)
+        api.changeOk(A)
+        assertEquals(listOf(1), api.cached())
+        assertEquals("$A 一 v1", api.text(0))
+        assertEquals("$A 三 v1", api.text(2))
     }
 
     @Test
@@ -222,5 +259,6 @@ class ChangeSourceCacheTest {
     private companion object {
         const val A = "https://a.invalid"
         const val B = "https://b.invalid"
+        const val C = "https://c.invalid"
     }
 }

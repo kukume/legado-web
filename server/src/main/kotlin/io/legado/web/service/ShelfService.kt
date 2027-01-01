@@ -1060,11 +1060,11 @@ class ShelfService(
                 it[durChapterTitle] = newBook.durChapterTitle
                 it[durChapterPos] = 0
             }
-            SourceContentCache.save(bookId, row[Books.bookUrl])
+            SourceContentCache.save(bookId, row[Books.bookUrl], row[Books.fromOwnSource])
             ChapterContents.deleteWhere { ChapterContents.bookId eq bookId }
             AiSummaries.deleteWhere { AiSummaries.bookId eq bookId }
             saveChapters(bookId, chapters)
-            SourceContentCache.restore(bookId, newBook.bookUrl)
+            SourceContentCache.restore(bookId, newBook.bookUrl, stored.readableBy(user))
         }
         return getBook(user, bookId)
     }

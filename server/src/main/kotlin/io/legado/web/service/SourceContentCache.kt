@@ -19,8 +19,8 @@ object SourceContentCache {
     /** 一次读写的章节数：整本书的正文可能有几十 MB，不一次读进内存 */
     private const val BATCH = 100
 
-    /** 换源前：把当前的正文缓存存下来，替换这个书籍地址以前存的 */
-    fun save(bookId: Long, bookUrl: String) {
+    /** 换源前：把当前的正文缓存存下来，替换这个书籍地址以前存的。[own] 表示正文来自用户自己的书源 */
+    fun save(bookId: Long, bookUrl: String, own: Boolean) {
         SourceContents.deleteWhere { (SourceContents.bookId eq bookId) and (SourceContents.bookUrl eq bookUrl) }
         var last = -1
         while (true) {
@@ -36,6 +36,7 @@ object SourceContentCache {
                 this[SourceContents.content] = r[ChapterContents.content]
                 this[SourceContents.authorSay] = r[ChapterContents.authorSay]
                 this[SourceContents.updatedAt] = r[ChapterContents.updatedAt]
+                this[SourceContents.fromOwnSource] = own
             }
             last = rows.last()[ChapterContents.index]
         }
@@ -43,16 +44,21 @@ object SourceContentCache {
 
     /**
      * 换源后、新目录已经保存、[ChapterContents] 已清空：填入这个书籍地址以前存的正文。
-     * 按章节地址对应，目录增减过章节也不会错位
+     * 按章节地址对应，目录增减过章节也不会错位；几章共用一个地址时分不清是哪一章的，不填入。
+     *
+     * [own] 表示新书源是用户自己的。不是时只填入公共书源写入的正文：自己的书源写入的图片地址可能带脚本，
+     * 不能当成公共书源返回的去执行（见 ScriptUrls）
      */
-    fun restore(bookId: Long, bookUrl: String) {
+    fun restore(bookId: Long, bookUrl: String, own: Boolean) {
         val indexOf = Chapters.select(Chapters.index, Chapters.url).where { Chapters.bookId eq bookId }
-            .associate { it[Chapters.url] to it[Chapters.index] }
-        val saved = (SourceContents.bookId eq bookId) and (SourceContents.bookUrl eq bookUrl)
+            .groupBy({ it[Chapters.url] }, { it[Chapters.index] })
+            .filterValues { it.size == 1 }.mapValues { it.value.single() }
+        val address = (SourceContents.bookId eq bookId) and (SourceContents.bookUrl eq bookUrl)
+        val saved = if (own) address else address and (SourceContents.fromOwnSource eq false)
         SourceContents.select(SourceContents.index, SourceContents.chapterUrl).where { saved }
             .filter { it[SourceContents.chapterUrl] in indexOf }
-            .distinctBy { it[SourceContents.chapterUrl] }
-            .map { it[SourceContents.index] }
+            .groupBy({ it[SourceContents.chapterUrl] }, { it[SourceContents.index] })
+            .values.mapNotNull { it.singleOrNull() }
             .chunked(BATCH).forEach { part ->
                 val rows = SourceContents.selectAll().where { saved and (SourceContents.index inList part) }.toList()
                 ChapterContents.batchInsert(rows, shouldReturnGeneratedValues = false) { r ->
