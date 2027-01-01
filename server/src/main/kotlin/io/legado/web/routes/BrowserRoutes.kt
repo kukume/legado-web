@@ -32,7 +32,7 @@ import kotlin.time.Duration.Companion.seconds
  * - GET  /api/events?token=&client=   SSE：推送书源脚本打开的网页 / 验证码（browser），以及其他端的阅读进度（progress）；
  *                                     client 为标签页 id
  * - POST /api/browser/{token}   提交用户操作结果 { url, body, cancel }
- * - POST /api/browser/{token}/mode   选择打开方式 { mode: remote | page }（书源登录、变量设置中）
+ * - POST /api/browser/{token}/remote   改用远程浏览器打开（书源登录、变量设置中）
  * - POST /api/browser/{token}/fetch   转发网页中的请求（只能访问书源自己的网站）
  * - POST /api/browser/{token}/cookie  网页中 document.cookie 写入的 Cookie
  * - WS   /api/browser/{token}/screen?token=&w=&h=   远程浏览器：画面、通知和用户操作走同一条 WebSocket
@@ -65,9 +65,9 @@ fun Route.browserRoutes(bridge: BrowserBridge) {
             bridge.submit(call.user.id, token, call.receive<BrowserBridge.BrowserResult>())
             call.respond(OkResponse())
         }
-        post("/api/browser/{token}/mode") {
+        post("/api/browser/{token}/remote") {
             val token = call.parameters["token"]!!
-            bridge.chooseMode(call.user.id, token, call.receive<Map<String, String>>()["mode"].orEmpty())
+            bridge.chooseRemote(call.user.id, token)
             call.respond(OkResponse())
         }
         post("/api/browser/{token}/fetch") {

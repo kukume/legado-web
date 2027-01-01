@@ -16,6 +16,7 @@ import { NButton, NDrawer, NDrawerContent, NInput, NModal, NSpace, useMessage } 
 import { http, getClientId, getToken, proxyImage } from '@/api/http'
 import CookieHelp from '@/components/CookieHelp.vue'
 import { copyText } from '@/utils/media'
+import { dragSheet } from '@/utils/sheetDrag'
 import { buildPageShim, decodeBase64Text, pageCharset, rewriteNavigation } from '@/utils/pageShim'
 import { useAuthStore } from '@/stores/auth'
 import { t } from '@/i18n'
@@ -36,8 +37,8 @@ interface BrowserEvent {
   proxy?: boolean
   /** 网页在服务器上的浏览器里打开，这里显示实时画面（远程浏览器） */
   remote?: boolean
-  /** 登录、变量设置中：先选择打开方式（远程浏览器 / 下载网页在本页显示） */
-  choose?: boolean
+  /** 登录、变量设置中：也可以改用远程浏览器打开（多显示一个按钮） */
+  canRemote?: boolean
 }
 
 /** 弹窗中的一个网页（跳转后叠在上一个网页上，返回时移除） */
@@ -145,14 +146,14 @@ function onEvent(ev: BrowserEvent) {
     queue.value = queue.value.filter((q) => q.token !== ev.token)
     return
   }
-  // 同一个 token 的新事件（选择打开方式后）替换原来的
+  // 同一个 token 的新事件（改用远程浏览器后）替换原来的
   if (queue.value.some((q) => q.token === ev.token)) queue.value = queue.value.map((q) => (q.token === ev.token ? ev : q))
   else queue.value = [...queue.value, ev]
 }
 
 watch(current, (ev, old) => {
-  // 同一个网页：只有从“选择打开方式”变成正式网页时才重新准备
-  if (ev?.token === old?.token && !(old?.choose && !ev?.choose)) return
+  // 同一个网页（重新连接后会再推送一次）：只有改用远程浏览器时才重新准备
+  if (ev?.token === old?.token && !(ev?.remote && !old?.remote)) return
   remoteDesktop.value = false
   captcha.value = ''
   cookie.value = ''
@@ -342,7 +343,15 @@ const cookieInput = ref<InstanceType<typeof NInput> | null>(null)
 const openedExternal = ref(false)
 /** 无法判断是否需要 Cookie 时，用户手动展开输入框 */
 const cookieExpanded = ref(false)
-const showCookieInput = computed(() => current.value?.needCookie === true || cookieExpanded.value)
+/** 可以用远程浏览器时不用手动填写 Cookie：在新标签页打开后才显示输入框 */
+const showCookieInput = computed(() => {
+  const ev = current.value
+  return (ev?.needCookie === true && (!ev.canRemote || openedExternal.value)) || cookieExpanded.value
+})
+/** 推荐用远程浏览器：可以用，并且书源之后要读取 Cookie（或无法判断） */
+const remoteFirst = computed(() => !!current.value?.canRemote && current.value.needCookie !== false)
+/** 还没打开过网页：“完成”不作为主按钮，避免没打开就点 */
+const notOpenedYet = computed(() => !!current.value?.canRemote && !openedExternal.value && !showCookieInput.value)
 
 function openExternal() {
   if (!externalUrl.value) return
@@ -396,18 +405,18 @@ async function submit(body: { url?: string; body?: string; cancel?: boolean; coo
   }
 }
 
-/** 选择打开方式：服务器随后推送正式的网页事件（同一个 token） */
-const choosing = ref(false)
-async function chooseMode(mode: 'remote' | 'page') {
+/** 改用远程浏览器：服务器随后推送远程网页的事件（同一个 token） */
+const switching = ref(false)
+async function useRemote() {
   const ev = current.value
   if (!ev) return
-  choosing.value = true
+  switching.value = true
   try {
-    await http.post(`/api/browser/${encodeURIComponent(ev.token)}/mode`, { mode })
+    await http.post(`/api/browser/${encodeURIComponent(ev.token)}/remote`, {})
   } catch (e: any) {
     message.error(e.message)
   } finally {
-    choosing.value = false
+    switching.value = false
   }
 }
 
@@ -454,6 +463,10 @@ const sheetProxied = ref<FramePage | null>(null)
 const sheetLoading = ref(false)
 watch(sheet, () => (sheetProxied.value = null))
 
+/**
+ * 弹窗高度：按书源指定的占屏幕的比例，没有指定时 80%。
+ * 用 % 不用 vh：手机浏览器的 vh 不扣除地址栏，90vh 就几乎占满屏幕
+ */
 const sheetHeight = computed(() => {
   let pct = 0.8
   try {
@@ -463,7 +476,7 @@ const sheetHeight = computed(() => {
   } catch {
     /* ignore */
   }
-  return `${Math.round(pct * 100)}vh`
+  return `${Math.round(pct * 100)}%`
 })
 
 /** 其他网站的网址：直接加载（网页能读到自己的地址参数、使用自己的存储），与本站隔离 */
@@ -511,23 +524,14 @@ const captchaSrc = computed(() =>
     :show="!!current"
     preset="card"
     :title="current ? `${current.title} · ${current.sourceName}` : ''"
-    :style="current?.type === 'captcha' || current?.choose ? 'max-width: 460px' : current?.remote ? (remoteDesktop ? 'width: min(1100px, 100vw - 24px)' : 'width: min(480px, 100vw - 24px)') : externalUrl ? 'width: min(560px, 100vw - 24px)' : 'width: min(960px, 100vw - 24px)'"
+    :style="current?.type === 'captcha' ? 'max-width: 460px' : current?.remote ? (remoteDesktop ? 'width: min(1100px, 100vw - 24px)' : 'width: min(480px, 100vw - 24px)') : externalUrl ? 'width: min(560px, 100vw - 24px)' : 'width: min(960px, 100vw - 24px)'"
     :mask-closable="false"
     :close-on-esc="false"
     :closable="false"
     :class="{ 'remote-modal': current?.remote }"
   >
-    <div v-if="current?.type === 'browser' && current.choose" class="choose-mode">
-      <p class="muted">{{ t('书源要打开网页：') }}<span class="mono">{{ current.url }}</span></p>
-      <p>{{ t('请选择打开方式：') }}</p>
-      <div class="choose-buttons">
-        <n-button type="primary" :loading="choosing" @click="chooseMode('remote')">{{ t('远程浏览器') }}</n-button>
-        <n-button :disabled="choosing" @click="chooseMode('page')">{{ t('新标签页打开') }}</n-button>
-      </div>
-      <p class="muted small">{{ t('远程浏览器：在服务器上的真实浏览器里打开网页，登录后的 Cookie 由服务器直接取回，适合人机验证、需要登录的网站。新标签页打开：在你自己的浏览器里打开网页，需要读取登录状态的书源要你手动粘贴 Cookie。') }}</p>
-    </div>
     <remote-screen
-      v-else-if="current?.type === 'browser' && current.remote"
+      v-if="current?.type === 'browser' && current.remote"
       :key="current.token"
       :token="current.token"
       @mode="(d: boolean) => (remoteDesktop = d)"
@@ -556,7 +560,10 @@ const captchaSrc = computed(() =>
       <template v-else>
         <div class="external">
           <!-- 打开网页后书源要读取 Cookie（如番茄登录） -->
-          <template v-if="current.needCookie === true">
+          <p v-if="current.needCookie === true && !showCookieInput" class="external-tip">
+            {{ t('书源需要你在') }} <b>{{ siteHost || t('该网站') }}</b> {{ t('登录，之后读取该网站的 Cookie。') }}
+          </p>
+          <template v-else-if="current.needCookie === true">
             <p class="external-tip">
               {{ t('书源需要你在') }} <b>{{ siteHost || t('该网站') }}</b> {{ t('登录，之后读取该网站的 Cookie。网页版读不到你浏览器里的 Cookie，请：') }}
             </p>
@@ -566,13 +573,23 @@ const captchaSrc = computed(() =>
               <li>{{ t('点“完成”，书源会读取 Cookie 继续执行。') }}</li>
             </ol>
           </template>
-          <!-- 只是打开网页（如用户后台），书源之后不读取任何内容 -->
+          <!-- 只是打开网页（如用户后台），书源之后不读取任何内容；或者无法判断 -->
+          <p v-else-if="current.canRemote" class="external-tip">
+            {{ t('书源要打开') }} <b>{{ siteHost || t('该网站') }}</b> {{ t('的网页，操作完成后点“完成”。') }}
+          </p>
           <p v-else class="external-tip">
             {{ t('书源要打开') }} <b>{{ siteHost || t('该网站') }}</b> {{ t('的网页。请在新标签页中打开并操作，完成后回到这里点“完成”。') }}
           </p>
+          <p v-if="remoteFirst" class="external-tip muted">
+            {{ t('推荐用远程浏览器：在服务器上打开网页，登录后自动取回 Cookie。在新标签页打开则需要手动粘贴 Cookie。') }}
+          </p>
           <div v-if="proxyError" class="proxy-error">{{ t('在本页加载失败：{0}', [proxyError]) }}</div>
+          <!-- 主按钮排在前面：需要（或可能需要）Cookie 时推荐远程浏览器。打开新标签页后，主按钮是下方的“完成” -->
+          <div class="external-buttons" :class="{ reverse: current.canRemote && !remoteFirst }">
+            <n-button v-if="current.canRemote" :type="remoteFirst && !openedExternal ? 'primary' : 'default'" :loading="switching" @click="useRemote">{{ t('远程浏览器') }}</n-button>
+            <n-button :type="remoteFirst || (current.canRemote && openedExternal) ? 'default' : 'primary'" :disabled="switching" @click="openExternal">{{ openedExternal ? t('再次打开') : t('在新标签页打开') }}</n-button>
+          </div>
           <div class="external-url">
-            <n-button type="primary" @click="openExternal">{{ openedExternal ? t('再次打开') : t('在新标签页打开') }}</n-button>
             <span class="mono ellipsis" :title="externalUrl || ''">{{ externalUrl }}</span>
             <n-button size="tiny" quaternary @click="copyUrl">{{ t('复制链接') }}</n-button>
           </div>
@@ -608,7 +625,7 @@ const captchaSrc = computed(() =>
     <template #footer>
       <n-space justify="end">
         <n-button :disabled="submitting" @click="cancel">{{ t('取消') }}</n-button>
-        <n-button v-if="!current?.choose" type="primary" :loading="submitting" @click="finish">{{ t('完成') }}</n-button>
+        <n-button :type="notOpenedYet ? 'default' : 'primary'" :disabled="switching" :loading="submitting" @click="finish">{{ t('完成') }}</n-button>
       </n-space>
     </template>
   </n-modal>
@@ -620,6 +637,7 @@ const captchaSrc = computed(() =>
     class="source-sheet"
     :auto-focus="false"
     @update:show="(v: boolean) => !v && closeSheet()"
+    @pointerdown="(e: PointerEvent) => dragSheet(e, closeSheet)"
   >
     <n-drawer-content :title="sheet?.title || t('书源网页')" closable body-content-style="padding: 0; height: 100%">
       <template #header>
@@ -652,23 +670,6 @@ const captchaSrc = computed(() =>
 </template>
 
 <style scoped>
-.choose-mode p {
-  margin: 0 0 10px;
-  word-break: break-all;
-}
-
-.choose-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.choose-mode .small {
-  font-size: 12.5px;
-  margin: 0;
-}
-
 .frame {
   width: 100%;
   height: min(70vh, 720px);
@@ -724,6 +725,18 @@ const captchaSrc = computed(() =>
   margin: 0 0 10px;
   padding-left: 20px;
   line-height: 1.8;
+}
+
+.external-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 8px;
+}
+
+.external-buttons.reverse {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
 }
 
 .external-url {

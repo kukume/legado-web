@@ -98,7 +98,7 @@ onBeforeUnmount(() => sleepTimer && clearInterval(sleepTimer))
       <button class="icon-btn" :title="t('停止朗读')" @click="emit('stop')"><n-icon :component="Close" size="20" /></button>
     </div>
     <div v-if="showOptions" class="options">
-      <!-- 不用 label：label 里点任何地方都会触发其中的第一个按钮（管理引擎） -->
+      <!-- 有下拉、按钮的行不用 label：点 label 里任何地方都会触发其中的第一个控件（打开管理引擎、收起的下拉又被打开） -->
       <div class="option-row">
         <span>{{ t('引擎') }}</span>
         <div class="engine-row">
@@ -111,7 +111,7 @@ onBeforeUnmount(() => sleepTimer && clearInterval(sleepTimer))
           <n-button size="small" @click="emit('manageEngines')">{{ t('管理引擎') }}</n-button>
         </div>
       </div>
-      <label v-if="engine === 'browser'">
+      <div v-if="engine === 'browser'" class="option-row">
         <span>{{ t('语音') }}</span>
         <n-select
           :value="voice"
@@ -120,7 +120,7 @@ onBeforeUnmount(() => sleepTimer && clearInterval(sleepTimer))
           filterable
           @update:value="(v: string) => emit('update:voice', v)"
         />
-      </label>
+      </div>
       <label>
         <span>{{ t('语速 {0}x', [rate.toFixed(1)]) }}</span>
         <n-slider

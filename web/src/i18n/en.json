@@ -346,11 +346,10 @@
   "已复制链接": "Link copied",
   "复制失败，请手动复制": "Copy failed, please copy it manually",
   "请输入验证码": "Enter the verification code",
-  "书源要打开网页：": "The source wants to open: ",
-  "请选择打开方式：": "Choose how to open it:",
   "远程浏览器": "Remote browser",
-  "新标签页打开": "Open in new tab",
-  "远程浏览器：在服务器上的真实浏览器里打开网页，登录后的 Cookie 由服务器直接取回，适合人机验证、需要登录的网站。新标签页打开：在你自己的浏览器里打开网页，需要读取登录状态的书源要你手动粘贴 Cookie。": "Remote browser: opens the page in a real browser on the server, which collects the login cookies directly; suits verification and sites that need a login. Open in new tab: opens the page in your own browser; sources that read the login state will ask you to paste the cookies.",
+  "登录，之后读取该网站的 Cookie。": ", then it reads that site's cookies.",
+  "的网页，操作完成后点“完成”。": ". Click “Done” when you're finished.",
+  "推荐用远程浏览器：在服务器上打开网页，登录后自动取回 Cookie。在新标签页打开则需要手动粘贴 Cookie。": "Remote browser is recommended: it opens the page on the server and collects the cookies after you sign in. If you open it in a new tab, you have to paste the cookies yourself.",
   "返回": "Back",
   "在新标签页打开": "Open in new tab",
   "正在通过服务器加载网页…": "Loading the page through the server…",
@@ -968,6 +967,7 @@
   "— 全书完 —": "— The End —",
   "上一章 [": "Previous chapter [",
   "下一章 ]": "Next chapter ]",
+  "朗读正文时使用的在线语音，所有书籍共用": "Online voices for reading books aloud, shared by all your books",
   "朗读引擎": "Read-aloud engines",
   "标注样式": "Highlight style",
   "标注备注": "Highlight note",
@@ -1277,6 +1277,5 @@
   "简体转繁体": "Simplified → Traditional",
   "访问验证已过期": "Access sign-in expired",
   "需要重新登录访问验证才能连接服务器。登录会重新加载页面，请先保存未保存的内容。": "Sign in to the access check again to reach the server. This reloads the page, so save any unsaved changes first.",
-  "去登录": "Sign in",
-  "朗读正文时使用的在线语音，所有书籍共用": "Online voices for reading books aloud, shared by all your books"
+  "去登录": "Sign in"
 }

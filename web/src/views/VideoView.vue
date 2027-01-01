@@ -11,6 +11,7 @@ import { proxyImage } from '@/api/http'
 import { useMediaProgress } from '@/composables/useMediaProgress'
 import type { Book, Chapter } from '@/api/types'
 import { attachChapterMedia } from '@/utils/mediaSource'
+import { dragSheet } from '@/utils/sheetDrag'
 import { t } from '@/i18n'
 
 defineOptions({ name: 'VideoView' })
@@ -606,7 +607,7 @@ function back() {
       </div>
     </div>
 
-    <n-drawer v-model:show="showEpisodes" placement="bottom" height="60%" :auto-focus="false">
+    <n-drawer v-model:show="showEpisodes" placement="bottom" height="60%" :auto-focus="false" @pointerdown="(e: PointerEvent) => dragSheet(e, () => (showEpisodes = false))">
       <n-drawer-content :title="t('选集 · 共 {0} 集', [eps.length])" :native-scrollbar="false">
         <div ref="epGrid" class="ep-grid">
           <button

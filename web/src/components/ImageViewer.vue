@@ -6,7 +6,7 @@ import { t } from '@/i18n'
 
 /**
  * 图片查看（正文插图、评论里的图片）：全屏显示，滚轮 / 双指缩放、双击放大还原、拖动平移，可以保存图片。
- * Esc 或点空白处关闭
+ * Esc、单击图片或点空白处关闭
  */
 const props = defineProps<{ src: string }>()
 const show = defineModel<boolean>('show', { default: false })
@@ -15,6 +15,7 @@ const message = useMessage()
 const MIN = 1
 const MAX = 6
 const view = reactive({ scale: 1, x: 0, y: 0 })
+const rootEl = ref<HTMLElement | null>(null)
 const imgEl = ref<HTMLImageElement | null>(null)
 const failed = ref(false)
 
@@ -24,20 +25,34 @@ function reset() {
   view.y = 0
 }
 watch(() => [show.value, props.src], () => {
+  cancelTap()
   reset()
   failed.value = false
 })
 
 const transform = computed(() => `translate(${view.x}px, ${view.y}px) scale(${view.scale})`)
 
+/** 平移不超出图片边缘：比屏幕大的方向最多拖到边缘对齐屏幕，比屏幕小的方向保持居中 */
+function clamp() {
+  const root = rootEl.value
+  const img = imgEl.value
+  if (!root || !img) return
+  const maxX = Math.max(0, (img.offsetWidth * view.scale - root.clientWidth) / 2)
+  const maxY = Math.max(0, (img.offsetHeight * view.scale - root.clientHeight) / 2)
+  view.x = Math.min(maxX, Math.max(-maxX, view.x))
+  view.y = Math.min(maxY, Math.max(-maxY, view.y))
+}
+
 /** 以 (cx, cy)（相对画面中心）为中心缩放到 next */
 function zoomTo(next: number, cx = 0, cy = 0) {
+  cancelTap()
   const s = Math.min(MAX, Math.max(MIN, next))
   const k = s / view.scale
   view.x = cx - (cx - view.x) * k
   view.y = cy - (cy - view.y) * k
   view.scale = s
   if (s === MIN) reset()
+  else clamp()
 }
 
 function center(e: { clientX: number; clientY: number }) {
@@ -49,21 +64,34 @@ function onWheel(e: WheelEvent) {
   zoomTo(view.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15), cx, cy)
 }
 
-function onDblClick(e: MouseEvent) {
-  const { cx, cy } = center(e)
-  zoomTo(view.scale > 1 ? 1 : 2.5, cx, cy)
-}
-
 // ---------- 拖动、双指缩放 ----------
 const pointers = new Map<number, { x: number; y: number }>()
 let pinch: { dist: number; scale: number } | null = null
+/** 按下后移动超过这个距离算拖动，松手不算点击 */
+const TAP_SLOP = 6
+const DOUBLE_TAP_MS = 280
+let start = { x: 0, y: 0 }
 let moved = false
-let lastTap = 0
+/** 单击图片后等一会儿再关闭，期间再次按下则是双击 */
+let tapTimer: ReturnType<typeof setTimeout> | undefined
+let secondTap = false
+
+function cancelTap() {
+  clearTimeout(tapTimer)
+  tapTimer = undefined
+}
 
 function onPointerDown(e: PointerEvent) {
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  moved = false
+  if (pointers.size === 1) {
+    start = { x: e.clientX, y: e.clientY }
+    moved = false
+    secondTap = tapTimer !== undefined
+    cancelTap()
+  } else {
+    moved = true
+  }
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()]
     pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), scale: view.scale }
@@ -79,36 +107,41 @@ function onPointerMove(e: PointerEvent) {
     const [a, b] = [...pointers.values()]
     const { cx, cy } = center({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 })
     zoomTo(pinch.scale * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.dist), cx, cy)
-    moved = true
-  } else if (pointers.size === 1 && view.scale > 1) {
-    view.x += cur.x - prev.x
-    view.y += cur.y - prev.y
-    if (Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y) > 1) moved = true
+  } else if (pointers.size === 1) {
+    if (Math.hypot(cur.x - start.x, cur.y - start.y) > TAP_SLOP) moved = true
+    if (view.scale > 1) {
+      view.x += cur.x - prev.x
+      view.y += cur.y - prev.y
+      clamp()
+    }
   }
 }
 
 function onPointerUp(e: PointerEvent) {
   pointers.delete(e.pointerId)
   if (pointers.size < 2) pinch = null
-  // 触摸屏双击放大（鼠标的双击由 dblclick 处理）
-  if (e.pointerType === 'touch' && !moved && pointers.size === 0) {
-    const now = Date.now()
-    if (now - lastTap < 300) {
-      onDblClick(e)
-      lastTap = 0
-    } else lastTap = now
-  }
 }
 
 /**
- * 点图片外的空白处关闭（拖动、缩放后松手不算）。
+ * 点空白处立即关闭，单击图片稍后关闭，双击图片放大 / 还原（拖动、缩放后松手不算）。
  * 按图片的实际范围判断：拖动时捕获了指针，click 的 target 总是外层
  */
-function onBackdropClick(e: MouseEvent) {
+function onClick(e: MouseEvent) {
   if (moved) return
   const r = imgEl.value?.getBoundingClientRect()
   const inside = r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
-  if (!inside) show.value = false
+  if (!inside) {
+    show.value = false
+  } else if (secondTap) {
+    const { cx, cy } = center(e)
+    zoomTo(view.scale > 1 ? 1 : 2.5, cx, cy)
+  } else {
+    cancelTap()
+    tapTimer = setTimeout(() => {
+      tapTimer = undefined
+      show.value = false
+    }, DOUBLE_TAP_MS)
+  }
 }
 
 async function save() {
@@ -139,7 +172,13 @@ function onKey(e: KeyboardEvent) {
 }
 // 捕获阶段处理，避免按键同时触发阅读页的翻页快捷键
 window.addEventListener('keydown', onKey, true)
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
+// 旋转屏幕、调整窗口大小后重新限制位置
+window.addEventListener('resize', clamp)
+onBeforeUnmount(() => {
+  cancelTap()
+  window.removeEventListener('keydown', onKey, true)
+  window.removeEventListener('resize', clamp)
+})
 </script>
 
 <template>
@@ -147,8 +186,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
     <transition name="iv-fade">
       <div
         v-if="show"
+        ref="rootEl"
         class="image-viewer"
-        @click="onBackdropClick"
+        @click="onClick"
         @wheel.prevent="onWheel"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
@@ -163,7 +203,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           draggable="false"
           :style="{ transform }"
           :class="{ zoomed: view.scale > 1 }"
-          @dblclick.stop="onDblClick"
           @error="failed = true"
         />
         <div v-else class="iv-error">{{ t('图片加载失败') }}</div>
@@ -195,8 +234,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 }
 
 .image-viewer img {
-  max-width: 100vw;
-  max-height: 100vh;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   transition: transform 0.12s ease-out;
   cursor: zoom-in;

@@ -9,6 +9,7 @@ import { CloseOutline, CopyOutline, RefreshOutline } from '@vicons/ionicons5'
 import { aiApi, type AiKind } from '@/api'
 import { ApiError } from '@/api/http'
 import { copyText } from '@/utils/clipboard'
+import { dragSheet } from '@/utils/sheetDrag'
 import { t } from '@/i18n'
 
 const props = defineProps<{
@@ -102,10 +103,11 @@ async function copy() {
     class="ai-drawer"
     :style="vars"
     @update:show="(v: boolean) => emit('update:show', v)"
+    @pointerdown="(e: PointerEvent) => dragSheet(e, () => emit('update:show', false))"
   >
     <n-drawer-content body-content-style="padding: 0; height: 100%" :native-scrollbar="true">
       <div class="sheet">
-        <header class="top">
+        <header class="top" data-sheet-handle>
           <div class="heading">
             <div class="kind">{{ title }}</div>
             <div v-if="subtitle" class="sub">{{ subtitle }}</div>

@@ -4,6 +4,7 @@ import { NButton, NDrawer, NDrawerContent, NRadioButton, NRadioGroup, NSelect, N
 import { customFontId, customThemeKey, readerFonts, readerThemes, useReaderStore, type CustomTheme, type PageAnim } from '@/stores/reader'
 import { fontApi, type UserFont } from '@/api'
 import { wakeLockSupported } from '@/composables/useWakeLock'
+import { dragSheet } from '@/utils/sheetDrag'
 import { isEn, t } from '@/i18n'
 
 /** 阅读设置（底部抽屉）：直接修改阅读设置 store，修改会同步到其他设备 */
@@ -119,7 +120,7 @@ function removeFont(f: UserFont) {
 
 <template>
   <!-- 不自动聚焦：否则第一个选项（上下滚动）会带上焦点描边，看起来像被选中了 -->
-  <n-drawer v-model:show="show" :height="420" placement="bottom" :auto-focus="false">
+  <n-drawer v-model:show="show" :height="420" placement="bottom" :auto-focus="false" @pointerdown="(e: PointerEvent) => dragSheet(e, () => (show = false))">
     <n-drawer-content :title="t('阅读设置')">
       <div class="settings" :class="{ en: isEn }">
         <div class="set-row">

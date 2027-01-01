@@ -9,6 +9,7 @@ import { ChatbubbleEllipsesOutline, ChevronDown, ChevronUp, CloseOutline, Thumbs
 import { reviewApi, type ReviewItem } from '@/api'
 import { proxyImage } from '@/api/http'
 import { compactNumber, t } from '@/i18n'
+import { dragSheet } from '@/utils/sheetDrag'
 import ReviewText from '@/components/ReviewText.vue'
 import ReviewVoice from '@/components/ReviewVoice.vue'
 
@@ -218,11 +219,12 @@ function close() {
     class="review-drawer"
     :style="vars"
     @update:show="(v: boolean) => emit('update:show', v)"
+    @pointerdown="(e: PointerEvent) => dragSheet(e, close)"
   >
     <n-drawer-content body-content-style="padding: 0; height: 100%" :native-scrollbar="true">
       <div class="sheet">
-        <div class="grip" />
-        <header class="top">
+        <div class="grip" data-sheet-handle />
+        <header class="top" data-sheet-handle>
           <div class="title">
             <span class="kind">{{ kind }}</span>
             <span v-if="position" class="chip">{{ position }}</span>
@@ -321,14 +323,22 @@ function close() {
   color: var(--rv-text);
 }
 
+/* 整行都可以按住下滑，中间画出小横条 */
 .grip {
+  height: 12px;
+  padding-top: 8px;
+  flex-shrink: 0;
+}
+
+.grip::before {
+  content: '';
+  display: block;
   width: 36px;
   height: 4px;
-  margin: 8px auto 0;
+  margin: 0 auto;
   border-radius: 2px;
   background: currentColor;
   opacity: 0.18;
-  flex-shrink: 0;
 }
 
 .top {

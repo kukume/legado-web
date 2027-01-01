@@ -111,6 +111,12 @@ a {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
+/* 底部弹窗的顶部可以按住下滑关闭（utils/sheetDrag.ts）：不让浏览器把手势当成滚动、下拉刷新 */
+.n-drawer--bottom-placement .n-drawer-header,
+.n-drawer--bottom-placement [data-sheet-handle] {
+  touch-action: none;
+}
+
 /* 表格里被截断的文字的提示：手机上不能比屏幕宽。其他提示用 components/AppTooltip.vue */
 .n-tooltip {
   max-width: calc(100vw - 24px);

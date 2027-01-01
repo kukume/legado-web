@@ -77,10 +77,10 @@ class BrowserBridge : SourceVerificationHelp.Handler {
         /** 网页在服务器上的浏览器里打开，前端显示实时画面并转发操作（远程浏览器） */
         val remote: Boolean = false,
         /**
-         * 书源登录、变量设置中，远程浏览器可用时先让用户选择打开方式（远程浏览器 / 下载网页在本页显示）。
-         * 选择后用同一个 token 推送正式的事件
+         * 书源登录、变量设置中：这个网址也可以改用远程浏览器打开（前端多显示一个按钮）。
+         * 用户点了之后用同一个 token 推送 remote 事件
          */
-        val choose: Boolean = false,
+        val canRemote: Boolean = false,
     )
 
     /** 网页中的请求（经服务器转发） */
@@ -118,8 +118,8 @@ class BrowserBridge : SourceVerificationHelp.Handler {
         val userId: Long,
         @Volatile var event: BrowserEvent,
         val future: CompletableFuture<BrowserResult> = CompletableFuture(),
-        /** choose 事件：用户选择的打开方式（remote / page） */
-        val mode: CompletableFuture<String> = CompletableFuture(),
+        /** canRemote 事件：用户点了“远程浏览器” */
+        val remoteChosen: CompletableFuture<Unit> = CompletableFuture(),
     )
 
     private class Listener(val clientId: String?, val channel: Channel<String>)
@@ -423,10 +423,11 @@ class BrowserBridge : SourceVerificationHelp.Handler {
             if (!ctx.allowPageFallback) return url to ""
         }
         val remoteReq = wantedRemote.takeIf { remoteError == null }
-        // 登录、变量设置中两种方式都可用：先让用户选择
-        val choose = remoteReq != null && ctx.allowPageFallback
+        // 登录、变量设置中：先显示和没有远程浏览器时一样的界面，多一个“远程浏览器”按钮。
+        // POST 网址例外，直接用远程浏览器打开：交给前端显示要先由服务器发出请求，用户再选远程浏览器就会重复提交
+        val canRemote = remoteReq != null && ctx.allowPageFallback && !remoteReq.method.equals("POST", true)
         val pageTitle = title.ifBlank { "书源网页" }
-        /** 下载网页交给前端显示的事件（会建立网页请求的转发权限，选定后才调用） */
+        /** 下载网页交给前端显示的事件 */
         fun pageEvent(): BrowserEvent {
             val [pageUrl, pageHtml] = resolveSourceUrl(source, url, html) ?: pageContent(url, html)
             val online = pageHtml == null && pageUrl.startsWith("http", true)
@@ -437,24 +438,21 @@ class BrowserBridge : SourceVerificationHelp.Handler {
             return BrowserEvent("browser", token, source.getTag(), source.getKey(), pageTitle, pageUrl, pageHtml, needCookie = needCookie, proxy = proxy)
         }
         val event = when {
-            choose -> BrowserEvent("browser", token, source.getTag(), source.getKey(), pageTitle, remoteReq.url, choose = true)
+            canRemote -> pageEvent().copy(canRemote = true)
             remoteReq != null -> BrowserEvent("browser", token, source.getTag(), source.getKey(), pageTitle, remoteReq.url, remote = true)
             useBrowser -> pageEvent()
             else -> BrowserEvent("captcha", token, source.getTag(), source.getKey(), title.ifBlank { "请输入验证码" }, url)
         }
         val p = Pending(userId, event)
         pending[token] = p
-        var remoteEntry = if (remoteReq != null && !choose) RemoteEntry(userId).also { e -> remoteSessions[token] = e } else null
+        var remoteEntry = if (remoteReq != null && !canRemote) RemoteEntry(userId).also { e -> remoteSessions[token] = e } else null
         ctx.waitingForUser.incrementAndGet()
         val started = System.currentTimeMillis()
         try {
             broadcast(userId, event, ctx.clientId)
-            if (choose && waitForMode(p, ctx) == "remote") {
+            if (canRemote && waitForRemoteChosen(p, ctx)) {
                 remoteEntry = RemoteEntry(userId).also { e -> remoteSessions[token] = e }
-                p.event = event.copy(choose = false, remote = true)
-                broadcast(userId, p.event, ctx.clientId)
-            } else if (choose && !p.future.isDone) {
-                p.event = pageEvent()
+                p.event = event.copy(url = remoteReq.url, needCookie = null, canRemote = false, remote = true)
                 broadcast(userId, p.event, ctx.clientId)
             }
             // 远程浏览器：先弹出窗口（显示排队情况），轮到后再打开网页
@@ -491,7 +489,7 @@ class BrowserBridge : SourceVerificationHelp.Handler {
     private val asyncScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     /**
-     * java.startBrowser（不等待结果）：远程浏览器可用时和 startBrowserAwait 一样打开（可以选远程浏览器或新标签页），
+     * java.startBrowser（不等待结果）：远程浏览器可用时和 startBrowserAwait 一样打开（可以用远程浏览器或新标签页），
      * 只是脚本不等待；用户完成后网页的 Cookie 照常保存，书源随后的请求就能用上（如发现页的“登录番茄”）
      */
     override fun openAsync(source: BaseSource, url: String, title: String): Boolean {
@@ -529,34 +527,33 @@ class BrowserBridge : SourceVerificationHelp.Handler {
     }
 
     /**
-     * 等用户选择打开方式；用户取消（结果已提交）或页面长时间无人查看时返回 null（随后按取消处理）
+     * 等用户完成（或取消），或者改用远程浏览器。用户可能正在新标签页里登录（手机上本页的连接会断开），
+     * 所以不因为页面断开而取消，与没有远程浏览器时相同
+     * @return true：改用远程浏览器；false：结果已提交
      */
-    private fun waitForMode(p: Pending, ctx: EngineContext): String? {
+    private fun waitForRemoteChosen(p: Pending, ctx: EngineContext): Boolean {
         val deadline = System.currentTimeMillis() + MAX_WAIT_MS
-        while (!p.future.isDone) {
+        val either = CompletableFuture.anyOf(p.future, p.remoteChosen)
+        while (true) {
             if (ctx.cancelled) throw kotlinx.coroutines.CancellationException("请求已取消")
-            val since = offlineSince[p.userId]
-            if (since != null && !hasListener(p.userId) && System.currentTimeMillis() - since > ABANDON_MS) {
-                p.future.complete(BrowserResult(cancel = true))
-                return null
-            }
             if (System.currentTimeMillis() > deadline) throw NoStackTraceException("等待网页操作超时")
             try {
-                return p.mode.get(500, TimeUnit.MILLISECONDS)
+                either.get(1000, TimeUnit.MILLISECONDS)
+                return !p.future.isDone
             } catch (_: TimeoutException) {
-                // 继续等待
+                // 继续等待，同时检查请求是否已取消
             }
         }
-        return null
     }
 
-    /** 用户选择打开方式：remote（远程浏览器）或 page（下载网页在本页显示） */
-    fun chooseMode(userId: Long, token: String, mode: String) {
+    /** 用户点了“远程浏览器”：改用远程浏览器打开这个网页 */
+    fun chooseRemote(userId: Long, token: String) {
         val p = pending[token] ?: throw NotFoundException("该网页请求已结束")
         if (p.userId != userId) throw ForbiddenException()
-        if (!p.event.choose) throw BadRequestException("这个网页不需要选择打开方式")
-        if (mode != "remote" && mode != "page") throw BadRequestException("打开方式无效")
-        p.mode.complete(mode)
+        // 已经切换过（重复点击、多个标签页）：不用再处理
+        if (p.event.remote) return
+        if (!p.event.canRemote) throw BadRequestException("这个网页不能用远程浏览器打开")
+        p.remoteChosen.complete(Unit)
     }
 
     private fun waitFor(p: Pending, ctx: EngineContext, abandoned: () -> Boolean = { false }): BrowserResult {
